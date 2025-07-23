@@ -1,0 +1,105 @@
+"""The i-Vent Smart Ventilation integration."""
+
+from __future__ import annotations
+
+import logging
+
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
+
+from pyivent import (
+    DEFAULT_PORT,
+    IVentClient,
+    IVentConnectionError,
+    IVentTimeoutError,
+    create_udp_socket,
+)
+
+from .const import CONF_BROADCAST_ADDR, CONF_LOCATION_ID
+from .coordinator import IVentConfigEntry, IVentCoordinator
+from .network import async_resolve_network
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS: list[Platform] = [
+    Platform.FAN,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+]
+
+__all__ = ["PLATFORMS", "IVentConfigEntry", "async_setup_entry", "async_unload_entry"]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> bool:
+    """Set up i-Vent Smart Ventilation from a config entry."""
+    location_id = int(entry.data[CONF_LOCATION_ID])
+    local_ip, default_broadcast = await async_resolve_network(hass)
+    broadcast_addr: str = entry.data.get(CONF_BROADCAST_ADDR) or default_broadcast
+
+    try:
+        sock = create_udp_socket(
+            ("0.0.0.0", DEFAULT_PORT),
+            allow_broadcast=True,
+            reuse_port=True,
+        )
+    except OSError as err:
+        raise ConfigEntryNotReady(
+            f"Unable to bind UDP port {DEFAULT_PORT}: {err}"
+        ) from err
+
+    client = IVentClient(
+        location_id=location_id,
+        local_ip=local_ip,
+        broadcast_addr=broadcast_addr,
+        sock=sock,
+    )
+
+    try:
+        await client.start()
+    except (OSError, IVentConnectionError) as err:
+        sock.close()
+        raise ConfigEntryNotReady(f"Unable to start i-Vent UDP client: {err}") from err
+
+    try:
+        hello = await client.discover()
+    except (IVentConnectionError, IVentTimeoutError) as err:
+        await client.close()
+        raise ConfigEntryNotReady(
+            f"Unable to discover i-Vent master for location {location_id}: {err}"
+        ) from err
+
+    _LOGGER.debug(
+        "Discovered i-Vent master %s (%s) for location %s",
+        hello.ip,
+        hello.mac,
+        location_id,
+    )
+
+    coordinator = IVentCoordinator(hass, entry, client)
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        await coordinator.async_close()
+        raise
+
+    coordinator.async_subscribe_pushes()
+    entry.runtime_data = coordinator
+
+    async def _async_handle_stop(_event: Event) -> None:
+        await coordinator.async_close()
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_handle_stop)
+    )
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> bool:
+    """Unload an i-Vent Smart Ventilation config entry."""
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok:
+        await entry.runtime_data.async_close()
+    return unload_ok

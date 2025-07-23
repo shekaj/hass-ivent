@@ -1,0 +1,285 @@
+"""DataUpdateCoordinator for the i-Vent Smart Ventilation integration."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+import logging
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from pyivent import (
+    Device,
+    Group,
+    GroupStateUpdate,
+    IVentAckError,
+    IVentClient,
+    IVentError,
+    IVentTimeoutError,
+    RemoteControl,
+)
+
+from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, MANUFACTURER
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def group_device_identifier(location_id: int, group_id: int) -> tuple[str, str]:
+    """Return the stable device registry identifier for a ventilation group."""
+    return (DOMAIN, f"{location_id}_group_{group_id}")
+
+
+def unit_device_identifier(mac: str) -> tuple[str, str]:
+    """Return the stable device registry identifier for a ventilation unit."""
+    return (DOMAIN, dr.format_mac(mac))
+
+
+def group_display_name(group: Group) -> str:
+    """Return the default display name for a ventilation group."""
+    return group.name.strip() or f"Group {group.id}"
+
+
+def unit_display_name(device: Device) -> str:
+    """Return the default display name for a ventilation unit."""
+    return device.name.strip() or dr.format_mac(device.mac)
+
+
+@dataclass(frozen=True, slots=True)
+class IVentData:
+    """Snapshot of state for an i-Vent location."""
+
+    groups: dict[int, Group]
+    devices: dict[str, Device]
+    network_hash: int | None = None
+
+
+class IVentCoordinator(DataUpdateCoordinator[IVentData]):
+    """Coordinate local push updates and hash-based polling for an i-Vent location."""
+
+    config_entry: IVentConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config_entry: IVentConfigEntry,
+        client: IVentClient,
+    ) -> None:
+        """Initialize the coordinator."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=config_entry,
+            name=f"{DOMAIN}_{config_entry.unique_id or config_entry.entry_id}",
+            update_interval=DEFAULT_SCAN_INTERVAL,
+        )
+        self.client = client
+        self.group_device_ids: dict[int, str] = {}
+        self.unit_parent_device_ids: dict[str, str] = {}
+        self._group_push_seq: dict[int, int] = {}
+        self._network_hash: int | None = None
+        self._unsub_group_state: Callable[[], None] | None = None
+
+    @callback
+    def _async_sync_device_registry(
+        self,
+        groups: dict[int, Group],
+        devices: dict[str, Device],
+    ) -> None:
+        """Create, update, reparent, or remove group and unit device entries."""
+        device_registry = dr.async_get(self.hass)
+        entry_id = self.config_entry.entry_id
+        location_id = self.client.location_id
+
+        group_device_ids: dict[int, str] = {}
+        for group in groups.values():
+            entry = device_registry.async_get_or_create(
+                config_entry_id=entry_id,
+                identifiers={group_device_identifier(location_id, group.id)},
+                manufacturer=MANUFACTURER,
+                model="Ventilation Group",
+                name=group_display_name(group),
+            )
+            group_device_ids[group.id] = entry.id
+        self.group_device_ids = group_device_ids
+
+        unit_parent_device_ids: dict[str, str] = {}
+        for mac, device in devices.items():
+            identifier = unit_device_identifier(mac)
+            unit_name = unit_display_name(device)
+            group_device_id = group_device_ids.get(device.group_id)
+            existing_child = device_registry.async_get_child_device_by_identifier(
+                identifier, entry_id
+            )
+
+            if group_device_id is not None:
+                if (
+                    existing_child is not None
+                    and existing_child.parent_device_id != group_device_id
+                ):
+                    _LOGGER.debug(
+                        "Unit %s moved to group 0x%08x; reparenting child device",
+                        mac,
+                        device.group_id,
+                    )
+                    device_registry.async_remove_device(existing_child.id)
+                child_entry = device_registry.async_get_or_create_child(
+                    config_entry_id=entry_id,
+                    identifiers={identifier},
+                    name=unit_name,
+                    parent_device_id=group_device_id,
+                )
+                unit_parent_device_ids[mac] = child_entry.parent_device_id
+            else:
+                if existing_child is not None:
+                    device_registry.async_remove_device(existing_child.id)
+                device_registry.async_get_or_create(
+                    config_entry_id=entry_id,
+                    identifiers={identifier},
+                    connections={(dr.CONNECTION_NETWORK_MAC, mac)},
+                    manufacturer=MANUFACTURER,
+                    model="Ventilation Unit",
+                    name=unit_name,
+                    sw_version=str(device.firmware_version),
+                )
+        self.unit_parent_device_ids = unit_parent_device_ids
+
+        live_identifiers = {
+            group_device_identifier(location_id, group_id) for group_id in groups
+        } | {unit_device_identifier(mac) for mac in devices}
+
+        for child in list(device_registry.child_devices):
+            if child.config_entry_id == entry_id and child.identifiers.isdisjoint(
+                live_identifiers
+            ):
+                device_registry.async_remove_device(child.id)
+
+        for device_entry in list(device_registry.devices):
+            if (
+                device_entry.config_entry_id == entry_id
+                and device_entry.identifiers.isdisjoint(live_identifiers)
+            ):
+                device_registry.async_remove_device(device_entry.id)
+
+        for group_id in tuple(self._group_push_seq):
+            if group_id not in groups:
+                del self._group_push_seq[group_id]
+
+    def async_subscribe_pushes(self) -> None:
+        """Subscribe to unsolicited GroupState UDP broadcasts."""
+        if self._unsub_group_state is None:
+            self._unsub_group_state = self.client.on_group_state(
+                self._handle_group_state
+            )
+
+    @callback
+    def _handle_group_state(self, update: GroupStateUpdate) -> None:
+        """Apply an incoming GroupState push immediately."""
+        if not self.last_update_success:
+            return
+        existing = self.data.groups.get(update.group_id)
+        if existing is None:
+            _LOGGER.debug(
+                "Received push for unknown group 0x%08x; requesting refresh",
+                update.group_id,
+            )
+            self.hass.async_create_task(self.async_request_refresh())
+            return
+
+        self._group_push_seq[update.group_id] = (
+            self._group_push_seq.get(update.group_id, 0) + 1
+        )
+        updated_groups = {
+            **self.data.groups,
+            update.group_id: replace(existing, remote=update.remote),
+        }
+        self.async_set_updated_data(replace(self.data, groups=updated_groups))
+
+    async def async_set_group_remote(
+        self,
+        group_id: int,
+        remote: RemoteControl,
+    ) -> None:
+        """Send a RemoteControl update to the master and reflect accepted state."""
+        push_seq_before = self._group_push_seq.get(group_id, 0)
+        try:
+            await self.client.set_group_remote(group_id, remote)
+        except IVentAckError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_rejected",
+                translation_placeholders={"status": str(err.status)},
+            ) from err
+        except IVentTimeoutError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_timeout",
+            ) from err
+        except IVentError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+
+        if (
+            self.last_update_success
+            and self._group_push_seq.get(group_id, 0) == push_seq_before
+            and (existing := self.data.groups.get(group_id)) is not None
+        ):
+            updated_groups = {
+                **self.data.groups,
+                group_id: replace(existing, remote=remote),
+            }
+            self.async_set_updated_data(replace(self.data, groups=updated_groups))
+
+    async def _async_update_data(self) -> IVentData:
+        """Poll devices; re-fetch groups only when network_hash changes."""
+        try:
+            if self._network_hash is None:
+                network_hash, groups_list, devices_list = await asyncio.gather(
+                    self.client.get_network_hash(),
+                    self.client.get_groups(),
+                    self.client.get_devices(),
+                )
+            else:
+                network_hash = await self.client.get_network_hash()
+                if network_hash == self._network_hash:
+                    devices_list = await self.client.get_devices()
+                    devices = {
+                        dr.format_mac(device.mac): device for device in devices_list
+                    }
+                    return replace(self.data, devices=devices)
+
+                groups_list, devices_list = await asyncio.gather(
+                    self.client.get_groups(),
+                    self.client.get_devices(),
+                )
+
+            groups = {group.id: group for group in groups_list}
+            devices = {dr.format_mac(device.mac): device for device in devices_list}
+            self._network_hash = network_hash
+            self._async_sync_device_registry(groups, devices)
+            return IVentData(
+                groups=groups,
+                devices=devices,
+                network_hash=network_hash,
+            )
+        except IVentError as err:
+            raise UpdateFailed(
+                f"Error communicating with i-Vent location: {err}"
+            ) from err
+
+    async def async_close(self) -> None:
+        """Unsubscribe push callbacks and close the underlying UDP client."""
+        if self._unsub_group_state is not None:
+            self._unsub_group_state()
+            self._unsub_group_state = None
+        await self.client.close()
+
+
+type IVentConfigEntry = ConfigEntry[IVentCoordinator]

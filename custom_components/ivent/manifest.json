@@ -1,0 +1,23 @@
+{
+  "domain": "ivent",
+  "name": "i-Vent Smart Ventilation",
+  "categories": [
+    "climate.fans_ventilation"
+  ],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "network"
+  ],
+  "documentation": "https://github.com/shekaj/hass-ivent",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/shekaj/hass-ivent/issues",
+  "loggers": [
+    "pyivent"
+  ],
+  "requirements": [
+    "pyivent==0.1.1"
+  ],
+  "version": "0.1.0"
+}

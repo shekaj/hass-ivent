@@ -1,0 +1,67 @@
+[project]
+name = "hass-ivent"
+version = "0.1.0"
+description = "Home Assistant custom integration for local control of i-Vent ventilation devices"
+readme = "README.md"
+requires-python = ">=3.14.2"
+license = "MIT"
+dependencies = [
+    "pyivent==0.1.1",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15",
+    "pytest-homeassistant==2026.12.2",
+    "ruff>=0.9",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+src = ["custom_components", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle errors
+    "F",     # pyflakes
+    "W",     # pycodestyle warnings
+    "I",     # isort
+    "UP",    # pyupgrade
+    "B",     # flake8-bugbear
+    "SIM",   # flake8-simplify
+    "ASYNC", # flake8-async
+    "PT",    # flake8-pytest-style
+    "RUF",   # ruff-specific rules
+]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components.ivent", "pyivent"]
+combine-as-imports = true
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+show_error_codes = true
+warn_unreachable = true
+explicit_package_bases = true
+namespace_packages = true
+follow_imports = "silent"
+ignore_missing_imports = true
+files = ["custom_components/ivent", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["homeassistant.*"]
+implicit_reexport = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# -p no:respx: let HA install its httpx alias before respx is imported
+addopts = ["--import-mode=importlib", "-p", "no:respx"]

@@ -1,0 +1,76 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to i-Vent",
+        "description": "Enter your i-Vent location ID. The UDP broadcast address is pre-filled from your Home Assistant subnet and can be overridden if needed.",
+        "data": {
+          "location_id": "Location ID",
+          "broadcast_addr": "Broadcast address"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the i-Vent location",
+      "invalid_broadcast_addr": "Broadcast address must be a valid IPv4 address",
+      "invalid_location_id": "Location ID must be a positive integer",
+      "timeout": "Timed out waiting for a response from the i-Vent location",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "This i-Vent location is already configured"
+    }
+  },
+  "entity": {
+    "fan": {
+      "ventilation": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "heat_recovery": "Heat recovery",
+              "bypass": "Bypass",
+              "boost": "Boost",
+              "snooze": "Snooze",
+              "night": "Night"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "firmware_version": {
+        "name": "Firmware version"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "ok": "OK",
+          "clean_filter": "Clean filter",
+          "unknown": "Unknown"
+        }
+      }
+    },
+    "binary_sensor": {
+      "reverse_flow": {
+        "name": "Reverse flow"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Failed to send command to i-Vent master: {error}"
+    },
+    "command_rejected": {
+      "message": "i-Vent master rejected the command (status {status})"
+    },
+    "command_timeout": {
+      "message": "Timed out waiting for i-Vent master to acknowledge the command"
+    },
+    "group_unavailable": {
+      "message": "Ventilation group is currently unavailable"
+    },
+    "invalid_direction": {
+      "message": "Invalid airflow direction: {direction}"
+    }
+  }
+}
