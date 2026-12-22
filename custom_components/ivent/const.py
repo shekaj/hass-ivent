@@ -11,6 +11,7 @@ CONF_LOCATION_ID = "location_id"
 CONF_BROADCAST_ADDR = "broadcast_addr"
 
 DEFAULT_SCAN_INTERVAL = timedelta(seconds=30)
+LIST_PAGE_LIMIT = 16
 
 PRESET_HEAT_RECOVERY = "heat_recovery"
 PRESET_BYPASS = "bypass"

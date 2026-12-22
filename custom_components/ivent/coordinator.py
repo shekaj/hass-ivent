@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 import logging
 
@@ -24,7 +24,7 @@ from pyivent import (
     RemoteControl,
 )
 
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, MANUFACTURER
+from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, LIST_PAGE_LIMIT, MANUFACTURER
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +47,20 @@ def group_display_name(group: Group) -> str:
 def unit_display_name(device: Device) -> str:
     """Return the default display name for a ventilation unit."""
     return device.name.strip() or dr.format_mac(device.mac)
+
+
+async def async_fetch_paged_list[ItemT](
+    fetch: Callable[..., Awaitable[list[ItemT]]],
+) -> list[ItemT]:
+    """Read a full group or unit list in pages of LIST_PAGE_LIMIT."""
+    items: list[ItemT] = []
+    offset = 0
+    while True:
+        page = await fetch(offset=offset, limit=LIST_PAGE_LIMIT)
+        items.extend(page)
+        if len(page) != LIST_PAGE_LIMIT:
+            return items
+        offset += LIST_PAGE_LIMIT
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,21 +257,21 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
             if self._network_hash is None:
                 network_hash, groups_list, devices_list = await asyncio.gather(
                     self.client.get_network_hash(),
-                    self.client.get_groups(),
-                    self.client.get_devices(),
+                    async_fetch_paged_list(self.client.get_groups),
+                    async_fetch_paged_list(self.client.get_devices),
                 )
             else:
                 network_hash = await self.client.get_network_hash()
                 if network_hash == self._network_hash:
-                    devices_list = await self.client.get_devices()
+                    devices_list = await async_fetch_paged_list(self.client.get_devices)
                     devices = {
                         dr.format_mac(device.mac): device for device in devices_list
                     }
                     return replace(self.data, devices=devices)
 
                 groups_list, devices_list = await asyncio.gather(
-                    self.client.get_groups(),
-                    self.client.get_devices(),
+                    async_fetch_paged_list(self.client.get_groups),
+                    async_fetch_paged_list(self.client.get_devices),
                 )
 
             groups = {group.id: group for group in groups_list}
