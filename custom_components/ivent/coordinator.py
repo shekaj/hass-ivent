@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, replace
 import logging
 
@@ -17,6 +18,7 @@ from pyivent import (
     Device,
     Group,
     GroupStateUpdate,
+    Hello,
     IVentAckError,
     IVentClient,
     IVentError,
@@ -27,6 +29,26 @@ from pyivent import (
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, LIST_PAGE_LIMIT, MANUFACTURER
 
 _LOGGER = logging.getLogger(__name__)
+
+
+async def async_discover_master(client: IVentClient) -> Hello:
+    """Discover the location master, cache the Hello, and log the result."""
+    try:
+        hello = await client.discover()
+    except IVentError:
+        _LOGGER.debug(
+            "Failed to discover i-Vent master for location %s",
+            client.location_id,
+            exc_info=True,
+        )
+        raise
+    _LOGGER.debug(
+        "Discovered i-Vent master %s (%s) for location %s",
+        hello.ip,
+        hello.mac,
+        client.location_id,
+    )
+    return hello
 
 
 def group_device_identifier(location_id: int, group_id: int) -> tuple[str, str]:
@@ -284,6 +306,9 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
                 network_hash=network_hash,
             )
         except IVentError as err:
+            if self._network_hash is not None:
+                with suppress(IVentError):
+                    await async_discover_master(self.client)
             raise UpdateFailed(
                 f"Error communicating with i-Vent location: {err}"
             ) from err
