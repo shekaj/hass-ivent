@@ -263,8 +263,7 @@ async def test_user_rename_remote_and_device_persists_across_refresh_and_reload(
     assert fan_state is not None
     assert fan_state.attributes[ATTR_PERCENTAGE] == 100
 
-    # Upstream rename + state change on network_hash refresh preserves name_by_user
-    mock_ivent_client.get_network_hash.return_value = 0x22222222
+    # Upstream rename + state change on the next poll preserves name_by_user
     mock_ivent_client.get_groups.return_value = [
         replace(sample_groups[0], name="App Living Room"),
         sample_groups[1],
@@ -360,7 +359,6 @@ async def test_upstream_rename_matches_by_unique_id_and_updates_registry_live(
     assert unit_2_before is not None
 
     # Swap remote names and rename unit 2 with uppercase MAC formatting
-    mock_ivent_client.get_network_hash.return_value = 0x33333333
     mock_ivent_client.get_groups.return_value = [
         replace(sample_groups[0], name="Bedroom"),
         replace(sample_groups[1], name="Living Room"),
@@ -463,7 +461,6 @@ async def test_unit_group_change_on_refresh_reparents_and_preserves_user_name(
     )
     await hass.async_block_till_done()
 
-    mock_ivent_client.get_network_hash.return_value = 0x44444444
     mock_ivent_client.get_devices.return_value = [
         sample_devices[0],
         replace(sample_devices[1], group_id=0x55667788, name="Moved Unit"),
@@ -496,7 +493,7 @@ async def test_unit_group_change_on_refresh_reparents_and_preserves_user_name(
     assert "South Wall Unit" in unit_2_rssi.attributes[ATTR_FRIENDLY_NAME]
 
 
-async def test_add_group_and_unit_on_hash_refresh(
+async def test_add_group_and_unit_on_refresh(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_ivent_client: MagicMock,
@@ -504,7 +501,7 @@ async def test_add_group_and_unit_on_hash_refresh(
     sample_devices: list[Device],
     sample_remote: RemoteControl,
 ) -> None:
-    """Test new groups and units from a hash refresh create devices and entities."""
+    """Test new groups and units from a poll create devices and entities."""
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
@@ -518,7 +515,6 @@ async def test_add_group_and_unit_on_hash_refresh(
         name="Kitchen Unit 1",
         ip="192.0.2.13",
     )
-    mock_ivent_client.get_network_hash.return_value = 0x55555555
     mock_ivent_client.get_groups.return_value = [*sample_groups, kitchen_group]
     mock_ivent_client.get_devices.return_value = [*sample_devices, kitchen_unit]
 
@@ -552,19 +548,18 @@ async def test_add_group_and_unit_on_hash_refresh(
     assert kitchen_alive.state == STATE_ON
 
 
-async def test_remove_group_and_unit_on_hash_refresh(
+async def test_remove_group_and_unit_on_refresh(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_ivent_client: MagicMock,
     sample_groups: list[Group],
     sample_devices: list[Device],
 ) -> None:
-    """Test removed groups and units clean up devices and entities on hash refresh."""
+    """Test removed groups and units clean up devices and entities on refresh."""
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    mock_ivent_client.get_network_hash.return_value = 0x66666666
     mock_ivent_client.get_groups.return_value = [sample_groups[0]]
     mock_ivent_client.get_devices.return_value = sample_devices[:2]
 

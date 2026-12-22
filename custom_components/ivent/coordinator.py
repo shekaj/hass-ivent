@@ -91,11 +91,10 @@ class IVentData:
 
     groups: dict[int, Group]
     devices: dict[str, Device]
-    network_hash: int | None = None
 
 
 class IVentCoordinator(DataUpdateCoordinator[IVentData]):
-    """Coordinate local push updates and hash-based polling for an i-Vent location."""
+    """Coordinate local push updates and polling for an i-Vent location."""
 
     config_entry: IVentConfigEntry
 
@@ -117,7 +116,6 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
         self.group_device_ids: dict[int, str] = {}
         self.unit_parent_device_ids: dict[str, str] = {}
         self._group_push_seq: dict[int, int] = {}
-        self._network_hash: int | None = None
         self._unsub_group_state: Callable[[], None] | None = None
 
     @callback
@@ -274,41 +272,19 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
             self.async_set_updated_data(replace(self.data, groups=updated_groups))
 
     async def _async_update_data(self) -> IVentData:
-        """Poll devices; re-fetch groups only when network_hash changes."""
+        """Poll the complete group list and unit list."""
         try:
-            if self._network_hash is None:
-                network_hash, groups_list, devices_list = await asyncio.gather(
-                    self.client.get_network_hash(),
-                    async_fetch_paged_list(self.client.get_groups),
-                    async_fetch_paged_list(self.client.get_devices),
-                )
-            else:
-                network_hash = await self.client.get_network_hash()
-                if network_hash == self._network_hash:
-                    devices_list = await async_fetch_paged_list(self.client.get_devices)
-                    devices = {
-                        dr.format_mac(device.mac): device for device in devices_list
-                    }
-                    return replace(self.data, devices=devices)
-
-                groups_list, devices_list = await asyncio.gather(
-                    async_fetch_paged_list(self.client.get_groups),
-                    async_fetch_paged_list(self.client.get_devices),
-                )
-
+            groups_list, devices_list = await asyncio.gather(
+                async_fetch_paged_list(self.client.get_groups),
+                async_fetch_paged_list(self.client.get_devices),
+            )
             groups = {group.id: group for group in groups_list}
             devices = {dr.format_mac(device.mac): device for device in devices_list}
-            self._network_hash = network_hash
             self._async_sync_device_registry(groups, devices)
-            return IVentData(
-                groups=groups,
-                devices=devices,
-                network_hash=network_hash,
-            )
+            return IVentData(groups=groups, devices=devices)
         except IVentError as err:
-            if self._network_hash is not None:
-                with suppress(IVentError):
-                    await async_discover_master(self.client)
+            with suppress(IVentError):
+                await async_discover_master(self.client)
             raise UpdateFailed(
                 f"Error communicating with i-Vent location: {err}"
             ) from err
