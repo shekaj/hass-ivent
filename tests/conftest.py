@@ -207,10 +207,12 @@ def mock_ivent_client(
                 stamp=1700000000,
             )
 
-        client.discover.side_effect = _discover
+        if client.discover.side_effect is None:
+            client.discover.side_effect = _discover
         return client
 
     fake_sock = MagicMock()
+    client.udp_socket = fake_sock
 
     with (
         patch(

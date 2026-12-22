@@ -50,17 +50,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
         broadcast_addr=broadcast_addr,
         sock=sock,
     )
+    coordinator: IVentCoordinator | None = None
+
+    async def _async_release_setup_client() -> None:
+        """Close the client, then the socket. Both closes are safe to repeat."""
+        if coordinator is not None:
+            await coordinator.async_close()
+        else:
+            await client.close()
+        sock.close()
+
+    # Setup failure runs these callbacks. async_unload_entry is not called then.
+    entry.async_on_unload(_async_release_setup_client)
 
     try:
         await client.start()
     except (OSError, IVentConnectionError) as err:
-        sock.close()
+        await _async_release_setup_client()
         raise ConfigEntryNotReady(f"Unable to start i-Vent UDP client: {err}") from err
 
     try:
         await async_discover_master(client)
     except (IVentConnectionError, IVentTimeoutError) as err:
-        await client.close()
+        await _async_release_setup_client()
         raise ConfigEntryNotReady(
             f"Unable to discover i-Vent master for location {location_id}: {err}"
         ) from err
@@ -69,14 +81,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
     try:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
-        await coordinator.async_close()
+        await _async_release_setup_client()
         raise
 
     coordinator.async_subscribe_pushes()
     entry.runtime_data = coordinator
 
+    loaded_coordinator = coordinator
+
     async def _async_handle_stop(_event: Event) -> None:
-        await coordinator.async_close()
+        await loaded_coordinator.async_close()
 
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_handle_stop)
