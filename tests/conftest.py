@@ -12,6 +12,7 @@ from custom_components.ivent.const import (
     CONF_BROADCAST_ADDR,
     CONF_LOCATION_ID,
     DOMAIN,
+    LIST_PAGE_LIMIT,
 )
 from pyivent import (
     BypassRotation,
@@ -32,6 +33,22 @@ TEST_LOCAL_IP = "192.0.2.20"
 TEST_BROADCAST_ADDR = "192.0.2.255"
 TEST_MASTER_IP = "192.0.2.10"
 TEST_MASTER_MAC = "02:00:00:00:00:01"
+
+
+def paged_list_mock[ItemT](items: list[ItemT]) -> AsyncMock:
+    """Return an AsyncMock that slices return_value by offset and limit."""
+    mock = AsyncMock()
+    mock.return_value = list(items)
+
+    async def _page(
+        *_args: object,
+        offset: int = 0,
+        limit: int = LIST_PAGE_LIMIT,
+    ) -> list[ItemT]:
+        return list(mock.return_value)[offset : offset + limit]
+
+    mock.side_effect = _page
+    return mock
 
 
 @pytest.fixture
@@ -149,8 +166,8 @@ def mock_ivent_client(
         )
     )
     client.get_network_hash = AsyncMock(return_value=0xABCDEF01)
-    client.get_groups = AsyncMock(return_value=sample_groups)
-    client.get_devices = AsyncMock(return_value=sample_devices)
+    client.get_groups = paged_list_mock(sample_groups)
+    client.get_devices = paged_list_mock(sample_devices)
     client.set_group_remote = AsyncMock()
 
     def _register_group_state(
