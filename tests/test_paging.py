@@ -124,13 +124,13 @@ async def test_setup_loads_seventeenth_group_fan(
     _assert_page_limits(mock_ivent_client.get_groups)
 
 
-async def test_unchanged_hash_refresh_pages_all_units(
+async def test_poll_pages_all_units_and_rereads_groups(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_ivent_client: MagicMock,
     sample_groups: list[Group],
 ) -> None:
-    """Test an unchanged hash still returns every unit across two pages."""
+    """Test a later poll still returns every unit and re-reads groups."""
     units = _devices(17, sample_groups[0].id)
     mock_ivent_client.get_devices.return_value = units
     mock_config_entry.add_to_hass(hass)
@@ -143,10 +143,11 @@ async def test_unchanged_hash_refresh_pages_all_units(
 
     await coordinator.async_refresh()
 
-    assert mock_ivent_client.get_groups.await_count == group_reads
+    assert mock_ivent_client.get_groups.await_count > group_reads
     assert len(coordinator.data.devices) == 17
     assert units[16].mac in coordinator.data.devices
     _assert_page_limits(mock_ivent_client.get_devices)
+    _assert_page_limits(mock_ivent_client.get_groups)
 
 
 async def test_later_page_timeout_keeps_previous_snapshot(
@@ -199,7 +200,6 @@ async def test_failed_paged_refresh_keeps_registry_units(
 
     device_registry = dr.async_get(hass)
     entry_id = mock_config_entry.entry_id
-    mock_ivent_client.get_network_hash.return_value = 0x99999999
 
     async def _fail_second_page(
         *_args: object,
@@ -271,7 +271,6 @@ async def test_complete_paged_refresh_removes_missing_group(
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    mock_ivent_client.get_network_hash.return_value = 0x66666666
     mock_ivent_client.get_groups.return_value = [sample_groups[0]]
     mock_ivent_client.get_devices.return_value = sample_devices[:2]
 

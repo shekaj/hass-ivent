@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import MagicMock
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -45,13 +46,8 @@ def _bind_reachable_master(
         client.master_mac = master["mac"]
         return _hello(master["ip"], master["mac"])
 
-    hash_value = client.get_network_hash.return_value
     original_groups = client.get_groups.side_effect
     original_devices = client.get_devices.side_effect
-
-    async def _hash(*_args: object, **_kwargs: object) -> int:
-        _require_reachable()
-        return int(hash_value)
 
     async def _groups(*args: object, **kwargs: object) -> list[Any]:
         _require_reachable()
@@ -67,7 +63,6 @@ def _bind_reachable_master(
         _require_reachable()
 
     client.discover.side_effect = _discover
-    client.get_network_hash.side_effect = _hash
     client.get_groups.side_effect = _groups
     client.get_devices.side_effect = _devices
     client.set_group_remote.side_effect = _write
@@ -94,7 +89,7 @@ async def test_failed_poll_rediscover_caches_new_master_address(
     master = {"ip": TEST_MASTER_IP, "mac": TEST_MASTER_MAC}
     _bind_reachable_master(mock_ivent_client, master)
 
-    hash_reads_before = mock_ivent_client.get_network_hash.await_count
+    group_reads_before = mock_ivent_client.get_groups.await_count
     master["ip"] = NEW_MASTER_IP
 
     await coordinator.async_refresh()
@@ -103,7 +98,7 @@ async def test_failed_poll_rediscover_caches_new_master_address(
     assert mock_ivent_client.discover.await_count == 2
     assert mock_ivent_client.master_ip == NEW_MASTER_IP
     assert mock_ivent_client.master_mac == TEST_MASTER_MAC
-    assert mock_ivent_client.get_network_hash.await_count == hash_reads_before + 1
+    assert mock_ivent_client.get_groups.await_count == group_reads_before + 1
 
 
 async def test_later_poll_and_write_use_rediscovered_address(
@@ -170,7 +165,7 @@ async def test_failed_rediscovery_keeps_poll_failure_and_retries_next_poll(
     previous_groups = dict(coordinator.data.groups)
     previous_devices = dict(coordinator.data.devices)
 
-    mock_ivent_client.get_network_hash.side_effect = IVentTimeoutError("timed out")
+    mock_ivent_client.get_groups.side_effect = IVentTimeoutError("timed out")
     mock_ivent_client.discover.side_effect = IVentTimeoutError("timed out")
 
     await coordinator.async_refresh()
@@ -193,6 +188,24 @@ async def test_failed_rediscovery_keeps_poll_failure_and_retries_next_poll(
     assert coordinator.last_update_success is False
     assert mock_ivent_client.discover.await_count == 3
     assert coordinator.data.groups == previous_groups
+
+
+async def test_failed_first_refresh_rediscovers_and_setup_still_fails(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+) -> None:
+    """Test a failed first refresh rediscovers, then setup still fails closed."""
+    mock_ivent_client.get_groups.side_effect = IVentTimeoutError("timed out")
+    mock_config_entry.add_to_hass(hass)
+
+    assert not await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert mock_ivent_client.discover.await_count == 2
+    mock_ivent_client.close.assert_awaited()
+    mock_ivent_client.udp_socket.close.assert_called()
 
 
 async def test_write_timeout_does_not_rediscover(
