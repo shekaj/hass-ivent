@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -17,10 +15,8 @@ from pyivent import (
 )
 
 from .const import CONF_BROADCAST_ADDR, CONF_LOCATION_ID
-from .coordinator import IVentConfigEntry, IVentCoordinator
+from .coordinator import IVentConfigEntry, IVentCoordinator, async_discover_master
 from .network import async_resolve_network
-
-_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [
     Platform.FAN,
@@ -62,19 +58,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
         raise ConfigEntryNotReady(f"Unable to start i-Vent UDP client: {err}") from err
 
     try:
-        hello = await client.discover()
+        await async_discover_master(client)
     except (IVentConnectionError, IVentTimeoutError) as err:
         await client.close()
         raise ConfigEntryNotReady(
             f"Unable to discover i-Vent master for location {location_id}: {err}"
         ) from err
-
-    _LOGGER.debug(
-        "Discovered i-Vent master %s (%s) for location %s",
-        hello.ip,
-        hello.mac,
-        location_id,
-    )
 
     coordinator = IVentCoordinator(hass, entry, client)
     try:

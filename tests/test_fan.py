@@ -478,6 +478,7 @@ async def test_fan_write_errors_map_to_homeassistant_error(
     assert state is not None
     assert state.state == STATE_ON
     assert state.attributes[ATTR_PERCENTAGE] == 33
+    mock_ivent_client.discover.assert_awaited_once()
 
 
 async def test_unit_devices_remain_read_only(

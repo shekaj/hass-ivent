@@ -104,6 +104,7 @@ async def test_coordinator_skips_groups_when_hash_unchanged(
     await coordinator.async_refresh()
     assert mock_ivent_client.get_groups.await_count == 1
     assert mock_ivent_client.get_devices.await_count == 2
+    mock_ivent_client.discover.assert_awaited_once()
 
     # Changed hash -> refetches groups and devices
     mock_ivent_client.get_network_hash.return_value = 0x12345678
