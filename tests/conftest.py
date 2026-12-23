@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -10,10 +11,12 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ivent.const import (
     CONF_BROADCAST_ADDR,
+    CONF_LOCAL_IP,
     CONF_LOCATION_ID,
     DOMAIN,
     LIST_PAGE_LIMIT,
 )
+from custom_components.ivent.network import LocalIPv4
 from pyivent import (
     BypassRotation,
     Device,
@@ -33,6 +36,7 @@ TEST_LOCAL_IP = "192.0.2.20"
 TEST_BROADCAST_ADDR = "192.0.2.255"
 TEST_MASTER_IP = "192.0.2.10"
 TEST_MASTER_MAC = "02:00:00:00:00:01"
+TEST_ADAPTER_NAME = "eth0"
 
 
 def paged_list_mock[ItemT](items: list[ItemT]) -> AsyncMock:
@@ -137,6 +141,7 @@ def mock_config_entry() -> MockConfigEntry:
         data={
             CONF_LOCATION_ID: str(TEST_LOCATION_ID),
             CONF_BROADCAST_ADDR: TEST_BROADCAST_ADDR,
+            CONF_LOCAL_IP: TEST_LOCAL_IP,
         },
     )
 
@@ -149,9 +154,13 @@ def mock_ivent_client(
     """Patch IVentClient, network resolution, and UDP socket creation."""
     callbacks: list[Callable[[GroupStateUpdate], None]] = []
     unsub_mock = MagicMock()
+    sockets: list[MagicMock] = []
+    socket_binds: list[tuple[tuple[str, int], dict[str, Any]]] = []
+    socket_events: list[tuple[str, tuple[str, int]]] = []
 
     client = MagicMock()
     client.location_id = TEST_LOCATION_ID
+    client.local_ip = TEST_LOCAL_IP
     client.master_ip = TEST_MASTER_IP
     client.master_mac = TEST_MASTER_MAC
     client.broadcast_addr = TEST_BROADCAST_ADDR
@@ -185,17 +194,27 @@ def mock_ivent_client(
     client.on_group_state = MagicMock(side_effect=_register_group_state)
     client.group_state_callbacks = callbacks
     client.unsub_group_state_mock = unsub_mock
+    client.udp_sockets = sockets
+    client.socket_binds = socket_binds
+    client.socket_events = socket_events
 
     def _factory(
         location_id: int,
         *,
+        local_ip: str | None = None,
         broadcast_addr: str = "255.255.255.255",
+        master_ip: str | None = None,
+        master_mac: str | None = None,
+        sock: MagicMock | None = None,
         **_kwargs: object,
     ) -> MagicMock:
         client.location_id = location_id
+        client.local_ip = local_ip
         client.broadcast_addr = broadcast_addr
-        client.master_ip = None
-        client.master_mac = None
+        client.master_ip = master_ip
+        client.master_mac = master_mac
+        if sock is not None:
+            client.udp_socket = sock
 
         async def _discover() -> Hello:
             client.master_ip = TEST_MASTER_IP
@@ -211,8 +230,33 @@ def mock_ivent_client(
             client.discover.side_effect = _discover
         return client
 
-    fake_sock = MagicMock()
-    client.udp_socket = fake_sock
+    def _create_socket(
+        local_addr: tuple[str, int] = ("0.0.0.0", 1028),
+        *,
+        allow_broadcast: bool = True,
+        reuse_port: bool = False,
+    ) -> MagicMock:
+        sock = MagicMock()
+        sock.bind_addr = local_addr
+        original_close = sock.close
+
+        def _close(*_args: object, **_kwargs: object) -> None:
+            socket_events.append(("close", local_addr))
+            original_close()
+
+        sock.close = MagicMock(side_effect=_close)
+        sockets.append(sock)
+        socket_binds.append(
+            (
+                local_addr,
+                {"allow_broadcast": allow_broadcast, "reuse_port": reuse_port},
+            )
+        )
+        socket_events.append(("bind", local_addr))
+        client.udp_socket = sock
+        return sock
+
+    listed = [LocalIPv4(TEST_ADAPTER_NAME, TEST_LOCAL_IP)]
 
     with (
         patch(
@@ -224,19 +268,27 @@ def mock_ivent_client(
             AsyncMock(return_value=(TEST_LOCAL_IP, TEST_BROADCAST_ADDR)),
         ),
         patch(
-            "custom_components.ivent.create_udp_socket",
-            return_value=fake_sock,
+            "custom_components.ivent.async_list_local_addresses",
+            AsyncMock(return_value=listed),
         ),
         patch(
-            "custom_components.ivent.config_flow.create_udp_socket",
-            return_value=fake_sock,
+            "custom_components.ivent.config_flow.async_list_local_addresses",
+            AsyncMock(return_value=listed),
+        ),
+        patch(
+            "custom_components.ivent.create_udp_socket",
+            side_effect=_create_socket,
+        ),
+        patch(
+            "custom_components.ivent.network.create_udp_socket",
+            side_effect=_create_socket,
         ),
         patch(
             "custom_components.ivent.IVentClient",
             side_effect=_factory,
         ),
         patch(
-            "custom_components.ivent.config_flow.IVentClient",
+            "custom_components.ivent.network.IVentClient",
             side_effect=_factory,
         ),
     ):

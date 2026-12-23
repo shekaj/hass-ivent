@@ -9,6 +9,7 @@ MANUFACTURER = "i-Vent"
 
 CONF_LOCATION_ID = "location_id"
 CONF_BROADCAST_ADDR = "broadcast_addr"
+CONF_LOCAL_IP = "local_ip"
 
 DEFAULT_SCAN_INTERVAL = timedelta(seconds=30)
 LIST_PAGE_LIMIT = 16

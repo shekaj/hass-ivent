@@ -7,28 +7,66 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 import probatio
 
 from pyivent import (
-    DEFAULT_PORT,
-    IVentClient,
     IVentConnectionError,
     IVentError,
     IVentTimeoutError,
-    create_udp_socket,
 )
 
-from .const import CONF_BROADCAST_ADDR, CONF_LOCATION_ID, DOMAIN
-from .network import async_resolve_network
+from .const import CONF_BROADCAST_ADDR, CONF_LOCAL_IP, CONF_LOCATION_ID, DOMAIN
+from .network import (
+    LocalIPv4,
+    async_bound_discovery_client,
+    async_list_local_addresses,
+    async_resolve_network,
+    suggested_local_ip,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
-STEP_USER_DATA_SCHEMA = probatio.Schema(
-    {
+
+def _local_ip_selector(addresses: list[LocalIPv4]) -> SelectSelector:
+    """Return a selector of listed local addresses, labeled with the adapter."""
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(
+                    value=item.address,
+                    label=f"{item.adapter} ({item.address})",
+                )
+                for item in addresses
+            ],
+            mode=SelectSelectorMode.DROPDOWN,
+            custom_value=True,
+        )
+    )
+
+
+def _user_schema(addresses: list[LocalIPv4]) -> probatio.Schema:
+    """Return the user-step schema, including the local-address list when present."""
+    schema: dict[Any, Any] = {
         probatio.Required(CONF_LOCATION_ID): str,
         probatio.Optional(CONF_BROADCAST_ADDR): str,
     }
-)
+    if addresses:
+        schema[probatio.Required(CONF_LOCAL_IP)] = _local_ip_selector(addresses)
+    return probatio.Schema(schema)
+
+
+def _reconfigure_schema(addresses: list[LocalIPv4]) -> probatio.Schema:
+    """Return the reconfigure schema for the current local-address list."""
+    schema: dict[Any, Any] = {}
+    if addresses:
+        schema[probatio.Required(CONF_LOCAL_IP)] = _local_ip_selector(addresses)
+    return probatio.Schema(schema)
 
 
 class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -42,11 +80,18 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Handle the initial configuration step."""
         errors: dict[str, str] = {}
-        local_ip, default_broadcast = await async_resolve_network(self.hass)
+        addresses = await async_list_local_addresses(self.hass)
+        listed = {item.address for item in addresses}
+        resolved_local_ip, default_broadcast = await async_resolve_network(self.hass)
+        default_local_ip = suggested_local_ip(resolved_local_ip, addresses)
+
+        if not addresses:
+            errors["base"] = "no_local_address"
 
         if user_input is not None:
             raw_location_id = str(user_input[CONF_LOCATION_ID]).strip()
             raw_broadcast = str(user_input.get(CONF_BROADCAST_ADDR, "")).strip()
+            raw_local_ip = str(user_input.get(CONF_LOCAL_IP, "")).strip()
 
             location_id: int | None = None
             try:
@@ -64,6 +109,11 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
                 except ValueError:
                     errors[CONF_BROADCAST_ADDR] = "invalid_broadcast_addr"
 
+            if not addresses:
+                errors["base"] = "no_local_address"
+            elif raw_local_ip not in listed:
+                errors[CONF_LOCAL_IP] = "invalid_local_ip"
+
             if not errors and location_id is not None:
                 await self.async_set_unique_id(str(location_id))
                 self._abort_if_unique_id_configured()
@@ -71,7 +121,7 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
                 try:
                     await self._async_validate_connection(
                         location_id=location_id,
-                        local_ip=local_ip,
+                        local_ip=raw_local_ip,
                         broadcast_addr=broadcast_addr,
                     )
                 except IVentTimeoutError:
@@ -87,6 +137,7 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
                         data={
                             CONF_LOCATION_ID: str(location_id),
                             CONF_BROADCAST_ADDR: broadcast_addr,
+                            CONF_LOCAL_IP: raw_local_ip,
                         },
                     )
 
@@ -95,10 +146,74 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
             if user_input is not None
             else {CONF_BROADCAST_ADDR: default_broadcast}
         )
+        if user_input is None and default_local_ip is not None:
+            suggested[CONF_LOCAL_IP] = default_local_ip
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                STEP_USER_DATA_SCHEMA, suggested
+                _user_schema(addresses), suggested
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Let the user choose the local address again."""
+        errors: dict[str, str] = {}
+        entry = self._get_reconfigure_entry()
+        addresses = await async_list_local_addresses(self.hass)
+        listed = {item.address for item in addresses}
+        resolved_local_ip, _default_broadcast = await async_resolve_network(self.hass)
+        stored_local_ip = str(entry.data.get(CONF_LOCAL_IP, "")).strip()
+        default_local_ip: str | None
+        if stored_local_ip in listed:
+            default_local_ip = stored_local_ip
+        else:
+            default_local_ip = suggested_local_ip(resolved_local_ip, addresses)
+
+        if not addresses:
+            errors["base"] = "no_local_address"
+
+        if user_input is not None:
+            raw_local_ip = str(user_input.get(CONF_LOCAL_IP, "")).strip()
+            if not addresses:
+                errors["base"] = "no_local_address"
+            elif raw_local_ip not in listed:
+                errors[CONF_LOCAL_IP] = "invalid_local_ip"
+
+            if not errors:
+                location_id = int(entry.data[CONF_LOCATION_ID])
+                broadcast_addr = str(entry.data[CONF_BROADCAST_ADDR])
+                try:
+                    await self._async_validate_connection(
+                        location_id=location_id,
+                        local_ip=raw_local_ip,
+                        broadcast_addr=broadcast_addr,
+                    )
+                except IVentTimeoutError:
+                    errors["base"] = "timeout"
+                except OSError, IVentConnectionError, IVentError:
+                    errors["base"] = "cannot_connect"
+                except Exception:
+                    _LOGGER.exception("Unexpected error during i-Vent reconfigure")
+                    errors["base"] = "unknown"
+                else:
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        data_updates={CONF_LOCAL_IP: raw_local_ip},
+                    )
+
+        suggested: dict[str, Any] = (
+            dict(user_input)
+            if user_input is not None
+            else ({CONF_LOCAL_IP: default_local_ip} if default_local_ip else {})
+        )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                _reconfigure_schema(addresses), suggested
             ),
             errors=errors,
         )
@@ -111,25 +226,10 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
         broadcast_addr: str,
     ) -> None:
         """Discover the location over UDP broadcast and verify RPC connectivity."""
-        sock = create_udp_socket(
-            ("0.0.0.0", DEFAULT_PORT),
-            allow_broadcast=True,
-            reuse_port=True,
-        )
-        client = IVentClient(
+        async with async_bound_discovery_client(
             location_id=location_id,
             local_ip=local_ip,
             broadcast_addr=broadcast_addr,
-            sock=sock,
-        )
-        started = False
-        try:
-            await client.start()
-            started = True
+        ) as client:
             await client.discover()
             await client.get_groups()
-        finally:
-            if started:
-                await client.close()
-            else:
-                sock.close()

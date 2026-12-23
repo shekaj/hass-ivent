@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 
 from pyivent import (
     DEFAULT_PORT,
@@ -14,9 +14,13 @@ from pyivent import (
     create_udp_socket,
 )
 
-from .const import CONF_BROADCAST_ADDR, CONF_LOCATION_ID
+from .const import CONF_BROADCAST_ADDR, CONF_LOCAL_IP, CONF_LOCATION_ID, DOMAIN
 from .coordinator import IVentConfigEntry, IVentCoordinator, async_discover_master
-from .network import async_resolve_network
+from .network import (
+    async_bound_discovery_client,
+    async_list_local_addresses,
+    async_resolve_network,
+)
 
 PLATFORMS: list[Platform] = [
     Platform.FAN,
@@ -27,11 +31,53 @@ PLATFORMS: list[Platform] = [
 __all__ = ["PLATFORMS", "IVentConfigEntry", "async_setup_entry", "async_unload_entry"]
 
 
+async def _async_require_stored_local_ip(
+    hass: HomeAssistant,
+    entry: IVentConfigEntry,
+) -> str:
+    """Return the stored local address when it is currently listed."""
+    stored = str(entry.data.get(CONF_LOCAL_IP) or "").strip()
+    listed = {item.address for item in await async_list_local_addresses(hass)}
+    if (stored) and (stored in listed):
+        return stored
+    if stored:
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="missing_local_ip",
+            translation_placeholders={"local_ip": stored},
+        )
+    raise ConfigEntryError(
+        translation_domain=DOMAIN,
+        translation_key="missing_local_ip_unset",
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> bool:
     """Set up i-Vent Smart Ventilation from a config entry."""
     location_id = int(entry.data[CONF_LOCATION_ID])
-    local_ip, default_broadcast = await async_resolve_network(hass)
+    local_ip = await _async_require_stored_local_ip(hass, entry)
+    _resolved_local_ip, default_broadcast = await async_resolve_network(hass)
     broadcast_addr: str = entry.data.get(CONF_BROADCAST_ADDR) or default_broadcast
+
+    try:
+        async with async_bound_discovery_client(
+            location_id=location_id,
+            local_ip=local_ip,
+            broadcast_addr=broadcast_addr,
+        ) as discovery_client:
+            hello = await async_discover_master(discovery_client)
+    except OSError as err:
+        raise ConfigEntryNotReady(
+            f"Unable to bind UDP port {DEFAULT_PORT}: {err}"
+        ) from err
+    except IVentConnectionError as err:
+        raise ConfigEntryNotReady(
+            f"Unable to start i-Vent discovery for location {location_id}: {err}"
+        ) from err
+    except IVentTimeoutError as err:
+        raise ConfigEntryNotReady(
+            f"Unable to discover i-Vent master for location {location_id}: {err}"
+        ) from err
 
     try:
         sock = create_udp_socket(
@@ -48,6 +94,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
         location_id=location_id,
         local_ip=local_ip,
         broadcast_addr=broadcast_addr,
+        master_ip=hello.ip,
+        master_mac=hello.mac,
         sock=sock,
     )
     coordinator: IVentCoordinator | None = None
@@ -68,14 +116,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
     except (OSError, IVentConnectionError) as err:
         await _async_release_setup_client()
         raise ConfigEntryNotReady(f"Unable to start i-Vent UDP client: {err}") from err
-
-    try:
-        await async_discover_master(client)
-    except (IVentConnectionError, IVentTimeoutError) as err:
-        await _async_release_setup_client()
-        raise ConfigEntryNotReady(
-            f"Unable to discover i-Vent master for location {location_id}: {err}"
-        ) from err
 
     coordinator = IVentCoordinator(hass, entry, client)
     try:
