@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 import ipaddress
-import logging
 from typing import NamedTuple
 
 from homeassistant.components import network
 from homeassistant.core import HomeAssistant
 
-from pyivent import DEFAULT_PORT, IVentClient, IVentProtocolError, create_udp_socket
-from pyivent.codec import decode_datagram
-
-_LOGGER = logging.getLogger(__name__)
-
-GROUP_STATE_TYPE = 6
+from pyivent import (
+    DEFAULT_PORT,
+    AutoDiscoverResult,
+    IVentClient,
+    auto_discover,
+    create_udp_socket,
+)
 
 
 class LocalIPv4(NamedTuple):
@@ -33,13 +32,6 @@ class LocalIPv4Network(NamedTuple):
     adapter: str
     address: str
     prefix: int
-
-
-class GroupStateCapture(NamedTuple):
-    """A captured GroupState location id and the datagram's UDP source host."""
-
-    location_id: int
-    source_host: str
 
 
 async def async_list_local_addresses(hass: HomeAssistant) -> list[LocalIPv4]:
@@ -115,86 +107,23 @@ def choose_local_ip_for_source(
     return chosen[0]
 
 
-def parse_group_state_datagram(
-    data: bytes,
-    addr: tuple[object, ...],
-) -> GroupStateCapture | None:
-    """Return a capture when data is a usable type-6 GroupState from an IPv4 host."""
-    if not addr:
-        return None
-    source_host = str(addr[0])
-    try:
-        ipaddress.IPv4Address(source_host)
-    except ValueError:
-        return None
+async def async_auto_discover_location(*, wait_seconds: float) -> AutoDiscoverResult:
+    """Bind the wildcard listen socket and return the first valid GroupState.
 
-    try:
-        datagram = decode_datagram(data)
-    except IVentProtocolError:
-        return None
-
-    if datagram.type != GROUP_STATE_TYPE or not datagram.HasField("announce"):
-        return None
-
-    announce = datagram.announce
-    if announce.WhichOneof("payload") != "group_state":
-        return None
-    if not announce.HasField("location_id"):
-        return None
-
-    location_id = int(announce.location_id)
-    if location_id <= 0:
-        return None
-    return GroupStateCapture(location_id, source_host)
-
-
-async def async_listen_for_group_state(
-    *,
-    wait_seconds: float,
-) -> GroupStateCapture | None:
-    """Listen on UDP 0.0.0.0:1028 for the first valid GroupState push.
-
-    Returns the capture, or None when the wait times out. Raises OSError when
-    the listen socket cannot bind. The listen socket is closed before return.
+    Creates the listen socket, passes it to auto_discover, and closes that
+    socket again after the call. auto_discover closes a started listen itself.
+    Raises OSError when the listen socket cannot bind, and TimeoutError when
+    the wait ends with no valid GroupState.
     """
     sock = create_udp_socket(
         ("0.0.0.0", DEFAULT_PORT),
         allow_broadcast=True,
         reuse_port=False,
     )
-    loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[tuple[bytes, tuple[object, ...]]] = asyncio.Queue()
-    transport: asyncio.DatagramTransport | None = None
-
-    class _ListenProtocol(asyncio.DatagramProtocol):
-        def datagram_received(
-            self,
-            data: bytes,
-            addr: tuple[str, int],
-        ) -> None:
-            queue.put_nowait((data, addr))
-
-        def error_received(self, exc: Exception) -> None:
-            _LOGGER.debug("Auto-discovery UDP error received: %s", exc)
-
     try:
-        transport, _protocol = await loop.create_datagram_endpoint(
-            _ListenProtocol,
-            sock=sock,
-        )
-        async with asyncio.timeout(wait_seconds):
-            while True:
-                data, addr = await queue.get()
-                capture = parse_group_state_datagram(data, addr)
-                if capture is not None:
-                    return capture
-    except TimeoutError:
-        return None
+        return await auto_discover(timeout=wait_seconds, sock=sock)
     finally:
-        if transport is not None:
-            transport.close()
-        else:
-            sock.close()
+        sock.close()
 
 
 async def async_resolve_network(hass: HomeAssistant) -> tuple[str, str]:

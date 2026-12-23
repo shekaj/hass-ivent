@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.14.2"
 license = "MIT"
 dependencies = [
-    "pyivent==0.1.1",
+    "pyivent==0.2.0",
 ]
 
 [dependency-groups]

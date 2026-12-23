@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
 import probatio
 
 from pyivent import (
+    AutoDiscoverResult,
     IVentConnectionError,
     IVentError,
     IVentTimeoutError,
@@ -31,12 +32,11 @@ from .const import (
     DOMAIN,
 )
 from .network import (
-    GroupStateCapture,
     LocalIPv4,
+    async_auto_discover_location,
     async_bound_discovery_client,
     async_list_local_addresses,
     async_list_local_ipv4_networks,
-    async_listen_for_group_state,
     async_resolve_network,
     choose_local_ip_for_source,
     suggested_local_ip,
@@ -98,8 +98,8 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialize discovery state for this flow."""
-        self._listen_task: asyncio.Task[GroupStateCapture | None] | None = None
-        self._listen_capture: GroupStateCapture | None = None
+        self._listen_task: asyncio.Task[AutoDiscoverResult] | None = None
+        self._listen_capture: AutoDiscoverResult | None = None
         self._listen_error: BaseException | None = None
         self._captured_location_id: int | None = None
         self._discovery_failure = "timeout"
@@ -235,7 +235,7 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
             self._listen_capture = None
             self._listen_error = None
             self._listen_task = self.hass.async_create_task(
-                async_listen_for_group_state(wait_seconds=DISCOVERY_TIMEOUT)
+                async_auto_discover_location(wait_seconds=DISCOVERY_TIMEOUT)
             )
 
         if not self._listen_task.done():
@@ -264,6 +264,9 @@ class IVentConfigFlow(ConfigFlow, domain=DOMAIN):
         if isinstance(listen_error, OSError):
             _LOGGER.debug("Auto-discovery could not bind UDP port 1028")
             self._discovery_failure = "bind_failed"
+            return await self.async_step_discovery_failed()
+        if isinstance(listen_error, TimeoutError):
+            self._discovery_failure = "timeout"
             return await self.async_step_discovery_failed()
         if listen_error is not None:
             if not isinstance(listen_error, Exception):

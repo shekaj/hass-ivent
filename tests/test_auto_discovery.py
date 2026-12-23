@@ -23,13 +23,16 @@ from custom_components.ivent.const import (
     DOMAIN,
 )
 from custom_components.ivent.network import (
-    GroupStateCapture,
     LocalIPv4,
     LocalIPv4Network,
-    async_listen_for_group_state,
-    parse_group_state_datagram,
+    async_auto_discover_location,
 )
-from pyivent import IVentTimeoutError, create_udp_socket
+from pyivent import (
+    AutoDiscoverResult,
+    IVentTimeoutError,
+    auto_discover,
+    create_udp_socket,
+)
 from pyivent._proto import ivent_pb2
 
 from .conftest import (
@@ -170,37 +173,15 @@ async def test_manual_entry_still_asks_for_current_fields(
     }
 
 
-def test_parse_group_state_requires_type_payload_and_positive_location() -> None:
-    """Test only a usable GroupState datagram is treated as a capture."""
-    source = (TEST_MASTER_IP, 1028)
-
-    capture = parse_group_state_datagram(_group_state_datagram(), source)
-    assert capture == GroupStateCapture(TEST_LOCATION_ID, TEST_MASTER_IP)
-
-    assert parse_group_state_datagram(_hello_datagram(), source) is None
-    assert parse_group_state_datagram(b"not-a-datagram", source) is None
-    assert (
-        parse_group_state_datagram(
-            _group_state_datagram(0),
-            source,
-        )
-        is None
+def test_pyivent_020_exports_auto_discover() -> None:
+    """Test the pinned package exports auto_discover and AutoDiscoverResult."""
+    assert callable(auto_discover)
+    result = AutoDiscoverResult(
+        location_id=TEST_LOCATION_ID,
+        source_host=TEST_MASTER_IP,
     )
-    assert (
-        parse_group_state_datagram(
-            _group_state_datagram(include_location_id=False),
-            source,
-        )
-        is None
-    )
-    assert (
-        parse_group_state_datagram(
-            _group_state_datagram(payload="hello"),
-            source,
-        )
-        is None
-    )
-    assert parse_group_state_datagram(_group_state_datagram(), ("::1", 1028)) is None
+    assert result.location_id == TEST_LOCATION_ID
+    assert result.source_host == TEST_MASTER_IP
 
 
 async def test_listen_binds_wildcard_and_captures_first_group_state(
@@ -237,8 +218,12 @@ async def test_listen_binds_wildcard_and_captures_first_group_state(
         ),
         patch("custom_components.ivent.network.IVentClient") as client_cls,
         patch("pyivent.IVentClient") as public_client_cls,
+        patch(
+            "custom_components.ivent.network.auto_discover",
+            wraps=auto_discover,
+        ) as discover_mock,
     ):
-        task = asyncio.create_task(async_listen_for_group_state(wait_seconds=2))
+        task = asyncio.create_task(async_auto_discover_location(wait_seconds=2))
         await asyncio.sleep(0.05)
         _send_udp(_hello_datagram())
         _send_udp(b"malformed")
@@ -248,7 +233,14 @@ async def test_listen_binds_wildcard_and_captures_first_group_state(
         _send_udp(_group_state_datagram(OTHER_LOCATION_ID))
         capture = await task
 
-    assert capture == GroupStateCapture(TEST_LOCATION_ID, "127.0.0.1")
+    assert capture == AutoDiscoverResult(
+        location_id=TEST_LOCATION_ID,
+        source_host="127.0.0.1",
+    )
+    discover_mock.assert_awaited_once()
+    assert discover_mock.await_args is not None
+    assert discover_mock.await_args.kwargs["timeout"] == 2
+    assert discover_mock.await_args.kwargs["sock"] is created[0]
     assert pktinfo_values == [0]
     assert bind_addrs == [("0.0.0.0", 1028)]
     assert created[0].fileno() == -1
@@ -260,8 +252,8 @@ async def test_listen_timeout_closes_socket(
     socket_enabled: None,
 ) -> None:
     """Test a listen timeout closes UDP port 1028."""
-    capture = await async_listen_for_group_state(wait_seconds=0.05)
-    assert capture is None
+    with pytest.raises(TimeoutError):
+        await async_auto_discover_location(wait_seconds=0.05)
     rebound = create_udp_socket(
         ("0.0.0.0", 1028), allow_broadcast=True, reuse_port=False
     )
@@ -272,7 +264,7 @@ async def test_listen_cancellation_closes_socket(
     socket_enabled: None,
 ) -> None:
     """Test cancelling the listen closes UDP port 1028."""
-    task = asyncio.create_task(async_listen_for_group_state(wait_seconds=5))
+    task = asyncio.create_task(async_auto_discover_location(wait_seconds=5))
     await asyncio.sleep(0.05)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -289,11 +281,14 @@ async def test_auto_discovery_creates_entry_from_push(
 ) -> None:
     """Test a captured GroupState validates and stores the discovered values."""
     listen = AsyncMock(
-        return_value=GroupStateCapture(TEST_LOCATION_ID, TEST_MASTER_IP),
+        return_value=AutoDiscoverResult(
+            location_id=TEST_LOCATION_ID,
+            source_host=TEST_MASTER_IP,
+        ),
     )
     with (
         patch(
-            "custom_components.ivent.config_flow.async_listen_for_group_state",
+            "custom_components.ivent.config_flow.async_auto_discover_location",
             listen,
         ),
         patch(
@@ -340,7 +335,10 @@ async def test_auto_discovery_chooses_matching_lan_address(
         LocalIPv4Network("en1", IVENT_LAN_IP, 24),
     ]
     listen = AsyncMock(
-        return_value=GroupStateCapture(TEST_LOCATION_ID, "192.168.10.10"),
+        return_value=AutoDiscoverResult(
+            location_id=TEST_LOCATION_ID,
+            source_host="192.168.10.10",
+        ),
     )
     with (
         patch(
@@ -356,7 +354,7 @@ async def test_auto_discovery_chooses_matching_lan_address(
             AsyncMock(return_value=(DEFAULT_LAN_IP, "10.0.0.255")),
         ),
         patch(
-            "custom_components.ivent.config_flow.async_listen_for_group_state",
+            "custom_components.ivent.config_flow.async_auto_discover_location",
             listen,
         ),
         patch(
@@ -387,7 +385,10 @@ async def test_unmatched_source_offers_manual_entry_with_location_id(
 ) -> None:
     """Test an unmatched source returns to manual entry with the location id."""
     listen = AsyncMock(
-        return_value=GroupStateCapture(TEST_LOCATION_ID, "192.168.10.10"),
+        return_value=AutoDiscoverResult(
+            location_id=TEST_LOCATION_ID,
+            source_host="192.168.10.10",
+        ),
     )
     with (
         patch(
@@ -399,7 +400,7 @@ async def test_unmatched_source_offers_manual_entry_with_location_id(
             AsyncMock(return_value=[LocalIPv4Network("en0", DEFAULT_LAN_IP, 24)]),
         ),
         patch(
-            "custom_components.ivent.config_flow.async_listen_for_group_state",
+            "custom_components.ivent.config_flow.async_auto_discover_location",
             listen,
         ),
     ):
@@ -428,7 +429,10 @@ async def test_tied_local_addresses_offer_manual_entry(
 ) -> None:
     """Test two addresses on the same prefix cannot be chosen automatically."""
     listen = AsyncMock(
-        return_value=GroupStateCapture(TEST_LOCATION_ID, "192.168.10.10"),
+        return_value=AutoDiscoverResult(
+            location_id=TEST_LOCATION_ID,
+            source_host="192.168.10.10",
+        ),
     )
     listed = [
         LocalIPv4("en0", "192.168.10.5"),
@@ -448,7 +452,7 @@ async def test_tied_local_addresses_offer_manual_entry(
             AsyncMock(return_value=networks),
         ),
         patch(
-            "custom_components.ivent.config_flow.async_listen_for_group_state",
+            "custom_components.ivent.config_flow.async_auto_discover_location",
             listen,
         ),
     ):
@@ -474,10 +478,13 @@ async def test_already_configured_location_aborts_auto_discovery(
     """Test auto-discovery aborts when the captured location is already configured."""
     mock_config_entry.add_to_hass(hass)
     listen = AsyncMock(
-        return_value=GroupStateCapture(TEST_LOCATION_ID, TEST_MASTER_IP),
+        return_value=AutoDiscoverResult(
+            location_id=TEST_LOCATION_ID,
+            source_host=TEST_MASTER_IP,
+        ),
     )
     with patch(
-        "custom_components.ivent.config_flow.async_listen_for_group_state",
+        "custom_components.ivent.config_flow.async_auto_discover_location",
         listen,
     ):
         result = await _async_open_menu(hass)
@@ -500,10 +507,13 @@ async def test_failed_validation_returns_to_manual_entry(
     """Test a validation timeout offers manual entry with the location id."""
     mock_ivent_client.get_groups.side_effect = IVentTimeoutError("timed out")
     listen = AsyncMock(
-        return_value=GroupStateCapture(TEST_LOCATION_ID, TEST_MASTER_IP),
+        return_value=AutoDiscoverResult(
+            location_id=TEST_LOCATION_ID,
+            source_host=TEST_MASTER_IP,
+        ),
     )
     with patch(
-        "custom_components.ivent.config_flow.async_listen_for_group_state",
+        "custom_components.ivent.config_flow.async_auto_discover_location",
         listen,
     ):
         result = await _async_open_menu(hass)
@@ -528,9 +538,9 @@ async def test_timeout_offers_manual_entry_and_retry(
     mock_ivent_client: MagicMock,
 ) -> None:
     """Test a listen timeout offers manual entry and auto-discovery retry."""
-    listen = AsyncMock(return_value=None)
+    listen = AsyncMock(side_effect=TimeoutError)
     with patch(
-        "custom_components.ivent.config_flow.async_listen_for_group_state",
+        "custom_components.ivent.config_flow.async_auto_discover_location",
         listen,
     ):
         result = await _async_open_menu(hass)
@@ -562,7 +572,7 @@ async def test_listen_bind_failure_offers_manual_entry(
     """Test a listen bind failure offers the fallback without creating an entry."""
     listen = AsyncMock(side_effect=OSError("address in use"))
     with patch(
-        "custom_components.ivent.config_flow.async_listen_for_group_state",
+        "custom_components.ivent.config_flow.async_auto_discover_location",
         listen,
     ):
         result = await _async_open_menu(hass)
@@ -656,7 +666,10 @@ async def test_longest_prefix_choice_is_used_by_the_flow(
         LocalIPv4Network("en1", IVENT_LAN_IP, 24),
     ]
     listen = AsyncMock(
-        return_value=GroupStateCapture(TEST_LOCATION_ID, "192.168.10.10"),
+        return_value=AutoDiscoverResult(
+            location_id=TEST_LOCATION_ID,
+            source_host="192.168.10.10",
+        ),
     )
     with (
         patch(
@@ -668,7 +681,7 @@ async def test_longest_prefix_choice_is_used_by_the_flow(
             AsyncMock(return_value=networks),
         ),
         patch(
-            "custom_components.ivent.config_flow.async_listen_for_group_state",
+            "custom_components.ivent.config_flow.async_auto_discover_location",
             listen,
         ),
         patch(
