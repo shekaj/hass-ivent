@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.ivent import IVentConfigEntry, async_unload_entry
 from pyivent import FanSpeed, GroupStateUpdate, IVentTimeoutError, RemoteControl
 
 
@@ -31,8 +32,11 @@ async def test_setup_and_unload_entry(
     mock_ivent_client.get_devices.assert_awaited_once()
     mock_ivent_client.on_group_state.assert_called_once()
     mock_ivent_client.close.assert_awaited_once()
+    mock_ivent_client.unsub_group_state_mock.assert_not_called()
+    mock_ivent_client.udp_socket.close.assert_not_called()
 
     coordinator = mock_config_entry.runtime_data
+    loaded_socket = mock_ivent_client.udp_socket
     assert 0x11223344 in coordinator.data.groups
     assert 0x55667788 in coordinator.data.groups
     assert "02:00:00:00:00:02" in coordinator.data.devices
@@ -45,7 +49,14 @@ async def test_setup_and_unload_entry(
     assert entry.state is ConfigEntryState.NOT_LOADED
     mock_ivent_client.unsub_group_state_mock.assert_called_once()
     mock_ivent_client.close.assert_awaited()
-    mock_ivent_client.udp_socket.close.assert_called()
+    loaded_socket.close.assert_called()
+
+    client_closes = mock_ivent_client.close.await_count
+    socket_closes = loaded_socket.close.call_count
+    await coordinator.async_close()
+    loaded_socket.close()
+    assert mock_ivent_client.close.await_count == client_closes + 1
+    assert loaded_socket.close.call_count == socket_closes + 1
 
 
 async def test_setup_entry_not_ready_on_timeout(
@@ -291,6 +302,97 @@ async def test_setup_retry_starts_after_previous_client_closed(
     assert retried.state is ConfigEntryState.LOADED
     assert mock_ivent_client.start.await_count == starts_after_failure + 2
     assert mock_ivent_client.close.await_count == closed_after_failure + 1
+
+
+async def _setup_loaded_entry(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Load a config entry and wait for platform setup to finish."""
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+
+
+async def test_failed_platform_unload_closes_client(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+) -> None:
+    """Test a false platform unload still closes the client and the socket."""
+    await _setup_loaded_entry(hass, mock_config_entry)
+    coordinator = mock_config_entry.runtime_data
+    loaded_socket = mock_ivent_client.udp_socket
+    polls_before = mock_ivent_client.get_groups.await_count
+
+    with patch.object(
+        hass.config_entries,
+        "async_unload_platforms",
+        AsyncMock(return_value=False),
+    ):
+        assert not await hass.config_entries.async_unload(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    entry = hass.config_entries.async_get_entry(mock_config_entry.entry_id)
+    assert entry is not None
+    assert entry.state is ConfigEntryState.FAILED_UNLOAD
+    mock_ivent_client.unsub_group_state_mock.assert_called_once()
+    mock_ivent_client.close.assert_awaited()
+    loaded_socket.close.assert_called()
+
+    await coordinator.async_refresh()
+    assert mock_ivent_client.get_groups.await_count == polls_before
+
+
+async def test_raising_platform_unload_closes_client(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+) -> None:
+    """Test a raising platform unload still closes the client and the socket."""
+    await _setup_loaded_entry(hass, mock_config_entry)
+    coordinator = mock_config_entry.runtime_data
+    loaded_socket = mock_ivent_client.udp_socket
+    polls_before = mock_ivent_client.get_groups.await_count
+    raised = False
+
+    async def _unload_and_record_raise(
+        unload_hass: HomeAssistant,
+        entry: IVentConfigEntry,
+    ) -> bool:
+        nonlocal raised
+        try:
+            return await async_unload_entry(unload_hass, entry)
+        except RuntimeError:
+            raised = True
+            raise
+
+    with (
+        patch.object(
+            hass.config_entries,
+            "async_unload_platforms",
+            AsyncMock(side_effect=RuntimeError("platform unload failed")),
+        ),
+        patch(
+            "custom_components.ivent.async_unload_entry",
+            side_effect=_unload_and_record_raise,
+        ),
+    ):
+        assert not await hass.config_entries.async_unload(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert raised
+
+    entry = hass.config_entries.async_get_entry(mock_config_entry.entry_id)
+    assert entry is not None
+    assert entry.state is ConfigEntryState.FAILED_UNLOAD
+    mock_ivent_client.unsub_group_state_mock.assert_called_once()
+    mock_ivent_client.close.assert_awaited()
+    loaded_socket.close.assert_called()
+
+    await coordinator.async_refresh()
+    assert mock_ivent_client.get_groups.await_count == polls_before
 
 
 async def test_platform_setup_exception_keeps_loaded_client_open(

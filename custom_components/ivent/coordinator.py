@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 import logging
+import socket
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -103,6 +104,7 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
         hass: HomeAssistant,
         config_entry: IVentConfigEntry,
         client: IVentClient,
+        sock: socket.socket,
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -113,6 +115,7 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
             update_interval=DEFAULT_SCAN_INTERVAL,
         )
         self.client = client
+        self.sock = sock
         self.group_device_ids: dict[int, str] = {}
         self.unit_parent_device_ids: dict[str, str] = {}
         self._group_push_seq: dict[int, int] = {}
@@ -329,6 +332,11 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
             self._unsub_group_state()
             self._unsub_group_state = None
         await self.client.close()
+
+    async def async_release(self) -> None:
+        """Close the client, then the bound socket. Both closes are safe to repeat."""
+        await self.async_close()
+        self.sock.close()
 
 
 type IVentConfigEntry = ConfigEntry[IVentCoordinator]
