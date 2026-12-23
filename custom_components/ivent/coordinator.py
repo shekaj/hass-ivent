@@ -212,11 +212,16 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
 
     @callback
     def _handle_group_state(self, update: GroupStateUpdate) -> None:
-        """Apply an incoming GroupState push immediately."""
-        if not self.last_update_success:
-            return
+        """Store an incoming GroupState push and publish it after a successful poll."""
         existing = self.data.groups.get(update.group_id)
         if existing is None:
+            if not self.last_update_success:
+                _LOGGER.debug(
+                    "Received push for unknown group 0x%08x after failed poll; "
+                    "waiting for the next poll",
+                    update.group_id,
+                )
+                return
             _LOGGER.debug(
                 "Received push for unknown group 0x%08x; requesting refresh",
                 update.group_id,
@@ -227,11 +232,19 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
         self._group_push_seq[update.group_id] = (
             self._group_push_seq.get(update.group_id, 0) + 1
         )
-        updated_groups = {
-            **self.data.groups,
-            update.group_id: replace(existing, remote=update.remote),
-        }
-        self.async_set_updated_data(replace(self.data, groups=updated_groups))
+        updated = replace(
+            self.data,
+            groups={
+                **self.data.groups,
+                update.group_id: replace(existing, remote=update.remote),
+            },
+        )
+        if not self.last_update_success:
+            # Keep the remote in coordinator data without marking the poll
+            # successful or rewriting unavailable entity state.
+            self.data = updated
+            return
+        self.async_set_updated_data(updated)
 
     async def async_set_group_remote(
         self,
