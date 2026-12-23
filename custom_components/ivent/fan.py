@@ -143,8 +143,11 @@ class IVentGroupFan(IVentEntity, FanEntity):
 
     @property
     def available(self) -> bool:
-        """Return True if the coordinator is healthy and the group exists."""
-        return super().available and self._group is not None
+        """Return True if the group exists and a poll or a push refreshed it."""
+        return self._group is not None and (
+            self.coordinator.last_update_success
+            or self.coordinator.group_was_restored_by_push(self._group_id)
+        )
 
     @property
     def is_on(self) -> bool | None:
