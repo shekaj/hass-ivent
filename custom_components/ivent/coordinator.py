@@ -116,7 +116,13 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
         self.group_device_ids: dict[int, str] = {}
         self.unit_parent_device_ids: dict[str, str] = {}
         self._group_push_seq: dict[int, int] = {}
+        self._groups_restored_by_push: set[int] = set()
         self._unsub_group_state: Callable[[], None] | None = None
+
+    @callback
+    def group_was_restored_by_push(self, group_id: int) -> bool:
+        """Return True if a GroupState push restored this group after a failed poll."""
+        return group_id in self._groups_restored_by_push
 
     @callback
     def _async_sync_device_registry(
@@ -202,6 +208,7 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
         for group_id in tuple(self._group_push_seq):
             if group_id not in groups:
                 del self._group_push_seq[group_id]
+        self._groups_restored_by_push.intersection_update(groups)
 
     def async_subscribe_pushes(self) -> None:
         """Subscribe to unsolicited GroupState UDP broadcasts."""
@@ -212,7 +219,7 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
 
     @callback
     def _handle_group_state(self, update: GroupStateUpdate) -> None:
-        """Store an incoming GroupState push and publish it after a successful poll."""
+        """Apply an incoming GroupState push to coordinator data and entities."""
         existing = self.data.groups.get(update.group_id)
         if existing is None:
             if not self.last_update_success:
@@ -240,9 +247,11 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
             },
         )
         if not self.last_update_success:
-            # Keep the remote in coordinator data without marking the poll
-            # successful or rewriting unavailable entity state.
+            # Publish only this group. async_set_updated_data would mark the
+            # coordinator successful and make unit diagnostics available.
+            self._groups_restored_by_push.add(update.group_id)
             self.data = updated
+            self.async_update_listeners()
             return
         self.async_set_updated_data(updated)
 
@@ -274,15 +283,26 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
             ) from err
 
         if (
-            self.last_update_success
-            and self._group_push_seq.get(group_id, 0) == push_seq_before
-            and (existing := self.data.groups.get(group_id)) is not None
+            self._group_push_seq.get(group_id, 0) != push_seq_before
+            or (existing := self.data.groups.get(group_id)) is None
         ):
-            updated_groups = {
+            return
+
+        updated = replace(
+            self.data,
+            groups={
                 **self.data.groups,
                 group_id: replace(existing, remote=remote),
-            }
-            self.async_set_updated_data(replace(self.data, groups=updated_groups))
+            },
+        )
+        if self.last_update_success:
+            self.async_set_updated_data(updated)
+            return
+        if group_id in self._groups_restored_by_push:
+            # A restored fan can be commanded while the poll is still failed.
+            # Publish that remote without marking the coordinator successful.
+            self.data = updated
+            self.async_update_listeners()
 
     async def _async_update_data(self) -> IVentData:
         """Poll the complete group list and unit list."""
@@ -294,6 +314,7 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
             groups = {group.id: group for group in groups_list}
             devices = {dr.format_mac(device.mac): device for device in devices_list}
             self._async_sync_device_registry(groups, devices)
+            self._groups_restored_by_push.clear()
             return IVentData(groups=groups, devices=devices)
         except IVentError as err:
             with suppress(IVentError):
