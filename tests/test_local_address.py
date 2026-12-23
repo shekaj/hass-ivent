@@ -33,6 +33,18 @@ IVENT_LAN_IP = "192.168.10.5"
 SECOND_DEFAULT_IP = "198.51.100.43"
 
 
+async def _async_open_manual_form(hass: HomeAssistant) -> Any:
+    """Open setup and choose the manual entry path."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"next_step_id": "manual"},
+    )
+
+
 def _schema_marker(result: Mapping[str, Any], key_name: str) -> Any:
     """Return the schema marker for a form field."""
     data_schema = result["data_schema"]
@@ -70,9 +82,7 @@ async def test_user_form_lists_multi_homed_addresses_and_preselects_default(
             AsyncMock(return_value=(DEFAULT_LAN_IP, "10.0.0.255")),
         ),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result = await _async_open_manual_form(hass)
 
     assert result["type"] is FlowResultType.FORM
     options = _selector_options(result)
@@ -105,9 +115,7 @@ async def test_user_form_lists_second_address_on_default_adapter(
             AsyncMock(return_value=("198.51.100.42", "198.51.100.255")),
         ),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result = await _async_open_manual_form(hass)
 
     options = _selector_options(result)
     assert [option["value"] for option in options] == [
@@ -161,9 +169,7 @@ async def test_user_flow_rejects_address_not_on_current_list(
     mock_ivent_client: MagicMock,
 ) -> None:
     """Test a submitted address missing from the list is rejected before discovery."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _async_open_manual_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
@@ -199,9 +205,7 @@ async def test_user_flow_stores_chosen_non_default_address(
             return_value=True,
         ),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result = await _async_open_manual_form(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
@@ -245,9 +249,7 @@ async def test_user_flow_broadcast_override_keeps_chosen_local_address(
             return_value=True,
         ),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result = await _async_open_manual_form(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {

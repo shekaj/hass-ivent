@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from homeassistant import config_entries
@@ -30,16 +31,27 @@ def _user_input(**overrides: str) -> dict[str, str]:
     return data
 
 
+async def _async_open_manual_form(hass: HomeAssistant) -> Any:
+    """Open setup and choose the manual entry path."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "user"
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"next_step_id": "manual"},
+    )
+
+
 async def test_user_flow_infers_broadcast_and_discovers(
     hass: HomeAssistant,
     mock_ivent_client: MagicMock,
 ) -> None:
     """Test user flow pre-fills inferred broadcast address and discovers master."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _async_open_manual_form(hass)
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    assert result["step_id"] == "manual"
 
     # Verify broadcast_addr is pre-filled as suggested_value from HA subnet
     data_schema = result["data_schema"]
@@ -83,9 +95,7 @@ async def test_user_flow_override_broadcast_address(
     mock_ivent_client: MagicMock,
 ) -> None:
     """Test user can override the pre-filled broadcast address."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _async_open_manual_form(hass)
 
     custom_broadcast = "198.51.100.255"
     with patch(
@@ -113,9 +123,7 @@ async def test_user_flow_invalid_location_id(
     mock_ivent_client: MagicMock,
 ) -> None:
     """Test validation error for a non-integer location ID."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _async_open_manual_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         _user_input(**{CONF_LOCATION_ID: "not-a-number"}),
@@ -131,9 +139,7 @@ async def test_user_flow_invalid_broadcast_addr(
     mock_ivent_client: MagicMock,
 ) -> None:
     """Test validation error for an invalid broadcast IPv4 override."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _async_open_manual_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
@@ -155,9 +161,7 @@ async def test_user_flow_timeout(
     """Test timeout error during discovery."""
     mock_ivent_client.get_groups.side_effect = IVentTimeoutError("timed out")
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _async_open_manual_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         _user_input(),
@@ -176,9 +180,7 @@ async def test_user_flow_already_configured(
     """Test aborting when the location ID is already configured."""
     mock_config_entry.add_to_hass(hass)
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _async_open_manual_form(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         _user_input(),

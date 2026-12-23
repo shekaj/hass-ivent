@@ -9,8 +9,11 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.ivent.network import (
     LocalIPv4,
+    LocalIPv4Network,
     async_list_local_addresses,
+    async_list_local_ipv4_networks,
     async_resolve_network,
+    choose_local_ip_for_source,
     suggested_local_ip,
 )
 
@@ -167,3 +170,69 @@ async def test_list_local_addresses_includes_link_local(hass: HomeAssistant) -> 
         addresses = await async_list_local_addresses(hass)
 
     assert addresses == [LocalIPv4("en0", "169.254.10.5")]
+
+
+async def test_list_local_ipv4_networks_includes_prefixes(
+    hass: HomeAssistant,
+) -> None:
+    """Test prefix listing keeps enabled non-loopback IPv4 addresses."""
+    adapters = [
+        _adapter("lo0", [{"address": "127.0.0.1", "network_prefix": 8}], index=1),
+        _adapter(
+            "en0",
+            [{"address": "10.0.0.5", "network_prefix": 24}],
+            default=True,
+            index=2,
+        ),
+        _adapter(
+            "en1",
+            [{"address": "192.168.10.5", "network_prefix": 24}],
+            index=3,
+        ),
+    ]
+
+    with patch(
+        "custom_components.ivent.network.network.async_get_adapters",
+        AsyncMock(return_value=adapters),
+    ):
+        networks = await async_list_local_ipv4_networks(hass)
+
+    assert networks == [
+        LocalIPv4Network("en0", "10.0.0.5", 24),
+        LocalIPv4Network("en1", "192.168.10.5", 24),
+    ]
+
+
+def test_choose_local_ip_prefers_matching_subnet_over_default() -> None:
+    """Test a master source on the i-Vent LAN chooses that LAN address."""
+    networks = [
+        LocalIPv4Network("en0", "10.0.0.5", 24),
+        LocalIPv4Network("en1", "192.168.10.5", 24),
+    ]
+
+    chosen = choose_local_ip_for_source("192.168.10.10", networks)
+
+    assert chosen == "192.168.10.5"
+    assert chosen != "10.0.0.5"
+
+
+def test_choose_local_ip_prefers_longest_matching_prefix() -> None:
+    """Test the longest containing prefix wins."""
+    networks = [
+        LocalIPv4Network("en0", "192.168.1.5", 16),
+        LocalIPv4Network("en1", "192.168.10.5", 24),
+    ]
+
+    assert choose_local_ip_for_source("192.168.10.10", networks) == "192.168.10.5"
+
+
+def test_choose_local_ip_returns_none_when_unmatched_or_tied() -> None:
+    """Test unmatched and tied prefixes cannot choose a local address."""
+    unmatched = [LocalIPv4Network("en0", "10.0.0.5", 24)]
+    tied = [
+        LocalIPv4Network("en0", "192.168.10.5", 24),
+        LocalIPv4Network("en0", "192.168.10.6", 24),
+    ]
+
+    assert choose_local_ip_for_source("192.168.10.10", unmatched) is None
+    assert choose_local_ip_for_source("192.168.10.10", tied) is None

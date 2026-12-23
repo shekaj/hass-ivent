@@ -3,11 +3,31 @@
     "step": {
       "user": {
         "title": "Connect to i-Vent",
+        "description": "Discover the i-Vent location automatically, or enter the location details yourself.",
+        "menu_options": {
+          "discovery": "Auto-discovery",
+          "manual": "Manual entry"
+        }
+      },
+      "manual": {
+        "title": "Connect to i-Vent",
         "description": "Enter your i-Vent location ID and choose the local address on the i-Vent network. The UDP broadcast address is pre-filled from your Home Assistant subnet and can be overridden if needed.",
         "data": {
           "location_id": "Location ID",
           "broadcast_addr": "Broadcast address",
           "local_ip": "Local address"
+        }
+      },
+      "discovery": {
+        "title": "Discover i-Vent",
+        "description": "Change a setting on an i-Vent remote. Home Assistant is waiting for the location to announce itself."
+      },
+      "discovery_failed": {
+        "title": "Auto-discovery did not finish",
+        "description": "{reason} Retry auto-discovery, or enter the location ID, local address, and broadcast address manually. A captured location ID is filled in on the manual form.",
+        "menu_options": {
+          "discovery": "Retry auto-discovery",
+          "manual": "Enter details manually"
         }
       },
       "reconfigure": {
@@ -17,6 +37,9 @@
           "local_ip": "Local address"
         }
       }
+    },
+    "progress": {
+      "listen_group_state": "Change a setting on an i-Vent remote. Waiting for the location to announce itself."
     },
     "error": {
       "cannot_connect": "Failed to connect to the i-Vent location",
