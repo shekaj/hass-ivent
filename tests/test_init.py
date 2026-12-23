@@ -25,12 +25,12 @@ async def test_setup_and_unload_entry(
     await hass.async_block_till_done()
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
-    mock_ivent_client.start.assert_awaited_once()
+    assert mock_ivent_client.start.await_count == 2
     mock_ivent_client.discover.assert_awaited_once()
     mock_ivent_client.get_groups.assert_awaited_once()
     mock_ivent_client.get_devices.assert_awaited_once()
     mock_ivent_client.on_group_state.assert_called_once()
-    mock_ivent_client.close.assert_not_awaited()
+    mock_ivent_client.close.assert_awaited_once()
 
     coordinator = mock_config_entry.runtime_data
     assert 0x11223344 in coordinator.data.groups
@@ -289,8 +289,8 @@ async def test_setup_retry_starts_after_previous_client_closed(
 
     retried = hass.config_entries.async_get_known_entry(mock_config_entry.entry_id)
     assert retried.state is ConfigEntryState.LOADED
-    assert mock_ivent_client.start.await_count == starts_after_failure + 1
-    assert mock_ivent_client.close.await_count == closed_after_failure
+    assert mock_ivent_client.start.await_count == starts_after_failure + 2
+    assert mock_ivent_client.close.await_count == closed_after_failure + 1
 
 
 async def test_platform_setup_exception_keeps_loaded_client_open(
@@ -310,7 +310,7 @@ async def test_platform_setup_exception_keeps_loaded_client_open(
 
     assert setup_ok
     assert mock_config_entry.state is ConfigEntryState.LOADED
-    mock_ivent_client.close.assert_not_awaited()
+    mock_ivent_client.close.assert_awaited_once()
 
     assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
     await hass.async_block_till_done()

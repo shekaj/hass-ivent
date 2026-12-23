@@ -11,12 +11,23 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ivent.const import (
     CONF_BROADCAST_ADDR,
+    CONF_LOCAL_IP,
     CONF_LOCATION_ID,
     DOMAIN,
 )
 from pyivent import IVentTimeoutError
 
-from .conftest import TEST_BROADCAST_ADDR, TEST_LOCATION_ID
+from .conftest import TEST_BROADCAST_ADDR, TEST_LOCAL_IP, TEST_LOCATION_ID
+
+
+def _user_input(**overrides: str) -> dict[str, str]:
+    """Return a valid user-step submission."""
+    data = {
+        CONF_LOCATION_ID: str(TEST_LOCATION_ID),
+        CONF_LOCAL_IP: TEST_LOCAL_IP,
+    }
+    data.update(overrides)
+    return data
 
 
 async def test_user_flow_infers_broadcast_and_discovers(
@@ -37,6 +48,10 @@ async def test_user_flow_infers_broadcast_and_discovers(
         key for key in data_schema.schema if key.schema == CONF_BROADCAST_ADDR
     )
     assert broadcast_key.description == {"suggested_value": TEST_BROADCAST_ADDR}
+    local_ip_key = next(
+        key for key in data_schema.schema if key.schema == CONF_LOCAL_IP
+    )
+    assert local_ip_key.description == {"suggested_value": TEST_LOCAL_IP}
 
     with patch(
         "custom_components.ivent.async_setup_entry",
@@ -44,7 +59,7 @@ async def test_user_flow_infers_broadcast_and_discovers(
     ) as mock_setup_entry:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
-            {CONF_LOCATION_ID: str(TEST_LOCATION_ID)},
+            _user_input(),
         )
         await hass.async_block_till_done()
 
@@ -53,10 +68,13 @@ async def test_user_flow_infers_broadcast_and_discovers(
     assert result["data"] == {
         CONF_LOCATION_ID: str(TEST_LOCATION_ID),
         CONF_BROADCAST_ADDR: TEST_BROADCAST_ADDR,
+        CONF_LOCAL_IP: TEST_LOCAL_IP,
     }
     assert mock_ivent_client.broadcast_addr == TEST_BROADCAST_ADDR
+    assert mock_ivent_client.local_ip == TEST_LOCAL_IP
     mock_ivent_client.discover.assert_awaited_once()
     mock_ivent_client.close.assert_awaited_once()
+    mock_ivent_client.udp_socket.close.assert_called()
     mock_setup_entry.assert_awaited_once()
 
 
@@ -76,10 +94,7 @@ async def test_user_flow_override_broadcast_address(
     ):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
-            {
-                CONF_LOCATION_ID: str(TEST_LOCATION_ID),
-                CONF_BROADCAST_ADDR: custom_broadcast,
-            },
+            _user_input(**{CONF_BROADCAST_ADDR: custom_broadcast}),
         )
         await hass.async_block_till_done()
 
@@ -87,8 +102,10 @@ async def test_user_flow_override_broadcast_address(
     assert result["data"] == {
         CONF_LOCATION_ID: str(TEST_LOCATION_ID),
         CONF_BROADCAST_ADDR: custom_broadcast,
+        CONF_LOCAL_IP: TEST_LOCAL_IP,
     }
     assert mock_ivent_client.broadcast_addr == custom_broadcast
+    assert mock_ivent_client.local_ip == TEST_LOCAL_IP
 
 
 async def test_user_flow_invalid_location_id(
@@ -101,7 +118,7 @@ async def test_user_flow_invalid_location_id(
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_LOCATION_ID: "not-a-number"},
+        _user_input(**{CONF_LOCATION_ID: "not-a-number"}),
     )
 
     assert result["type"] is FlowResultType.FORM
@@ -121,6 +138,7 @@ async def test_user_flow_invalid_broadcast_addr(
         result["flow_id"],
         {
             CONF_LOCATION_ID: str(TEST_LOCATION_ID),
+            CONF_LOCAL_IP: TEST_LOCAL_IP,
             CONF_BROADCAST_ADDR: "not-an-ip",
         },
     )
@@ -142,7 +160,7 @@ async def test_user_flow_timeout(
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_LOCATION_ID: str(TEST_LOCATION_ID)},
+        _user_input(),
     )
 
     assert result["type"] is FlowResultType.FORM
@@ -163,7 +181,7 @@ async def test_user_flow_already_configured(
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_LOCATION_ID: str(TEST_LOCATION_ID)},
+        _user_input(),
     )
 
     assert result["type"] is FlowResultType.ABORT
