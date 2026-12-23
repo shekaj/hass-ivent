@@ -74,6 +74,18 @@ _DIRECTION_TO_ROTATION: dict[str, BypassRotation] = {
     DIRECTION_REVERSE: BypassRotation.REVERSE,
 }
 
+_ALWAYS_SUPPORTED_FEATURES = (
+    FanEntityFeature.SET_SPEED
+    | FanEntityFeature.PRESET_MODE
+    | FanEntityFeature.TURN_ON
+    | FanEntityFeature.TURN_OFF
+)
+
+
+def _family_is_bypass(remote: RemoteControl) -> bool:
+    """Return True when the stored family is Bypass."""
+    return int(remote.family) == int(WorkModeFamily.BYPASS)
+
 
 def _current_family(remote: RemoteControl) -> WorkModeFamily:
     """Return a valid WorkModeFamily for the remote, defaulting to Heat Recovery."""
@@ -121,13 +133,6 @@ class IVentGroupFan(IVentEntity, FanEntity):
     _attr_translation_key = "ventilation"
     _attr_speed_count = len(FanSpeed)
     _attr_preset_modes = PRESET_MODES
-    _attr_supported_features = (
-        FanEntityFeature.SET_SPEED
-        | FanEntityFeature.PRESET_MODE
-        | FanEntityFeature.DIRECTION
-        | FanEntityFeature.TURN_ON
-        | FanEntityFeature.TURN_OFF
-    )
 
     def __init__(self, coordinator: IVentCoordinator, group: Group) -> None:
         """Initialize the group fan entity."""
@@ -148,6 +153,14 @@ class IVentGroupFan(IVentEntity, FanEntity):
             self.coordinator.last_update_success
             or self.coordinator.group_was_restored_by_push(self._group_id)
         )
+
+    @property
+    def supported_features(self) -> FanEntityFeature:
+        """Return fan features, including direction only while family is Bypass."""
+        features = _ALWAYS_SUPPORTED_FEATURES
+        if (group := self._group) is not None and _family_is_bypass(group.remote):
+            features |= FanEntityFeature.DIRECTION
+        return features
 
     @property
     def is_on(self) -> bool | None:

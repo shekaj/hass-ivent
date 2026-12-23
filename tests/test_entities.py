@@ -9,7 +9,6 @@ from homeassistant.components.fan import (
     ATTR_DIRECTION,
     ATTR_PERCENTAGE,
     ATTR_PRESET_MODE,
-    DIRECTION_FORWARD,
     DIRECTION_REVERSE,
 )
 from homeassistant.const import ATTR_FRIENDLY_NAME, STATE_OFF, STATE_ON
@@ -98,7 +97,7 @@ async def test_group_fan_entities_and_live_push(
     assert living_fan.state == STATE_ON
     assert living_fan.attributes[ATTR_PERCENTAGE] == 33
     assert living_fan.attributes[ATTR_PRESET_MODE] == PRESET_HEAT_RECOVERY
-    assert living_fan.attributes[ATTR_DIRECTION] == DIRECTION_FORWARD
+    assert ATTR_DIRECTION not in living_fan.attributes
 
     bedroom_fan = hass.states.get("fan.bedroom")
     assert bedroom_fan is not None
