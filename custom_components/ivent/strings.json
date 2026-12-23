@@ -51,6 +51,9 @@
       "firmware_version": {
         "name": "Firmware version"
       },
+      "special_mode_end": {
+        "name": "Special mode end"
+      },
       "status": {
         "name": "Status",
         "state": {

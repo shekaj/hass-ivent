@@ -11,9 +11,16 @@ from homeassistant.components.fan import (
     ATTR_PRESET_MODE,
     DIRECTION_REVERSE,
 )
-from homeassistant.const import ATTR_FRIENDLY_NAME, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_DEVICE_CLASS,
+    ATTR_FRIENDLY_NAME,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ivent.const import (
@@ -27,6 +34,7 @@ from pyivent import (
     Group,
     GroupStateUpdate,
     RemoteControl,
+    SpecialMode,
 )
 
 from .conftest import TEST_LOCATION_ID, TEST_MASTER_MAC
@@ -197,6 +205,58 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     assert status_2.state == "clean_filter"
     assert status_3 is not None
     assert status_3.state == "unknown"
+
+
+async def test_group_special_mode_end_timestamp_sensor(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+    sample_groups: list[Group],
+) -> None:
+    """Test each group exposes a timestamp sensor for the special-mode end time."""
+    ends_at = 1700003600
+    mock_ivent_client.get_groups.return_value = [
+        sample_groups[0],
+        replace(
+            sample_groups[1],
+            remote=replace(
+                sample_groups[1].remote,
+                special_mode=SpecialMode.NIGHT,
+                special_mode_ends_at=ends_at,
+            ),
+        ),
+    ]
+
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    living = hass.states.get("sensor.living_room_special_mode_end")
+    bedroom = hass.states.get("sensor.bedroom_special_mode_end")
+    assert living is not None
+    assert living.state == STATE_UNKNOWN
+    assert living.attributes.get(ATTR_DEVICE_CLASS) == "timestamp"
+    assert bedroom is not None
+    assert bedroom.state == dt_util.utc_from_timestamp(ends_at).isoformat()
+    assert bedroom.attributes.get(ATTR_DEVICE_CLASS) == "timestamp"
+
+    mock_ivent_client.get_groups.return_value = [
+        sample_groups[0],
+        replace(
+            sample_groups[1],
+            remote=replace(
+                sample_groups[1].remote,
+                special_mode=SpecialMode.OFF,
+                special_mode_ends_at=ends_at,
+            ),
+        ),
+    ]
+    await mock_config_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    bedroom = hass.states.get("sensor.bedroom_special_mode_end")
+    assert bedroom is not None
+    assert bedroom.state == STATE_UNKNOWN
 
 
 async def test_user_rename_remote_and_device_persists_across_refresh_and_reload(
