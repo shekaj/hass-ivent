@@ -87,7 +87,7 @@ async def async_bound_discovery_client(
     sock = create_udp_socket(
         (local_ip, DEFAULT_PORT),
         allow_broadcast=True,
-        reuse_port=True,
+        reuse_port=False,
     )
     client = IVentClient(
         location_id=location_id,

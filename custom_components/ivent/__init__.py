@@ -83,7 +83,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
         sock = create_udp_socket(
             ("0.0.0.0", DEFAULT_PORT),
             allow_broadcast=True,
-            reuse_port=True,
+            reuse_port=False,
         )
     except OSError as err:
         raise ConfigEntryNotReady(

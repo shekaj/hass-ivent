@@ -219,7 +219,7 @@ async def test_user_flow_stores_chosen_non_default_address(
     mock_ivent_client.get_groups.assert_awaited()
     mock_ivent_client.close.assert_awaited_once()
     assert mock_ivent_client.socket_binds == [
-        ((IVENT_LAN_IP, 1028), {"allow_broadcast": True, "reuse_port": True})
+        ((IVENT_LAN_IP, 1028), {"allow_broadcast": True, "reuse_port": False})
     ]
     mock_ivent_client.udp_socket.close.assert_called()
 
@@ -279,8 +279,8 @@ async def test_setup_binds_discovery_then_wildcard_running_socket(
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
     assert mock_ivent_client.socket_binds == [
-        ((TEST_LOCAL_IP, 1028), {"allow_broadcast": True, "reuse_port": True}),
-        (("0.0.0.0", 1028), {"allow_broadcast": True, "reuse_port": True}),
+        ((TEST_LOCAL_IP, 1028), {"allow_broadcast": True, "reuse_port": False}),
+        (("0.0.0.0", 1028), {"allow_broadcast": True, "reuse_port": False}),
     ]
     discovery_sock, running_sock = mock_ivent_client.udp_sockets
     discovery_sock.close.assert_called()
@@ -336,8 +336,8 @@ async def test_reload_discovers_with_stored_address(
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
     assert mock_ivent_client.socket_binds[len(binds_after_setup) :] == [
-        ((TEST_LOCAL_IP, 1028), {"allow_broadcast": True, "reuse_port": True}),
-        (("0.0.0.0", 1028), {"allow_broadcast": True, "reuse_port": True}),
+        ((TEST_LOCAL_IP, 1028), {"allow_broadcast": True, "reuse_port": False}),
+        (("0.0.0.0", 1028), {"allow_broadcast": True, "reuse_port": False}),
     ]
     assert mock_ivent_client.discover.await_count == 2
 
@@ -456,7 +456,7 @@ async def test_reconfigure_stores_new_address_and_reloads(
     assert reloaded.data[CONF_LOCATION_ID] == str(TEST_LOCATION_ID)
     assert reloaded.state is ConfigEntryState.LOADED
     assert mock_ivent_client.local_ip == IVENT_LAN_IP
-    assert ((IVENT_LAN_IP, 1028), {"allow_broadcast": True, "reuse_port": True}) in (
+    assert ((IVENT_LAN_IP, 1028), {"allow_broadcast": True, "reuse_port": False}) in (
         mock_ivent_client.socket_binds
     )
 
@@ -534,8 +534,8 @@ async def test_failed_first_refresh_closes_running_socket(
     assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
     assert mock_ivent_client.discover.await_count == 2
     assert mock_ivent_client.socket_binds == [
-        ((TEST_LOCAL_IP, 1028), {"allow_broadcast": True, "reuse_port": True}),
-        (("0.0.0.0", 1028), {"allow_broadcast": True, "reuse_port": True}),
+        ((TEST_LOCAL_IP, 1028), {"allow_broadcast": True, "reuse_port": False}),
+        (("0.0.0.0", 1028), {"allow_broadcast": True, "reuse_port": False}),
     ]
     discovery_sock, running_sock = mock_ivent_client.udp_sockets
     discovery_sock.close.assert_called()
