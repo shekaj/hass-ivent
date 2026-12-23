@@ -103,10 +103,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
     async def _async_release_setup_client() -> None:
         """Close the client, then the socket. Both closes are safe to repeat."""
         if coordinator is not None:
-            await coordinator.async_close()
+            await coordinator.async_release()
         else:
             await client.close()
-        sock.close()
+            sock.close()
 
     # Setup failure runs these callbacks. async_unload_entry is not called then.
     entry.async_on_unload(_async_release_setup_client)
@@ -117,7 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
         await _async_release_setup_client()
         raise ConfigEntryNotReady(f"Unable to start i-Vent UDP client: {err}") from err
 
-    coordinator = IVentCoordinator(hass, entry, client)
+    coordinator = IVentCoordinator(hass, entry, client, sock)
     try:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
@@ -142,7 +142,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
 
 async def async_unload_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> bool:
     """Unload an i-Vent Smart Ventilation config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        await entry.runtime_data.async_close()
+    coordinator = entry.runtime_data
+    unload_ok = False
+    try:
+        unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    finally:
+        # Failed unload skips async_on_unload, so this path must release the
+        # client even when platform unload returns false or raises.
+        try:
+            await coordinator.async_release()
+        finally:
+            if not unload_ok:
+                await coordinator.async_shutdown()
     return unload_ok
