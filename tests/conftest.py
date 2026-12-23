@@ -16,7 +16,7 @@ from custom_components.ivent.const import (
     DOMAIN,
     LIST_PAGE_LIMIT,
 )
-from custom_components.ivent.network import LocalIPv4
+from custom_components.ivent.network import LocalIPv4, LocalIPv4Network
 from pyivent import (
     BypassRotation,
     Device,
@@ -257,6 +257,7 @@ def mock_ivent_client(
         return sock
 
     listed = [LocalIPv4(TEST_ADAPTER_NAME, TEST_LOCAL_IP)]
+    listed_networks = [LocalIPv4Network(TEST_ADAPTER_NAME, TEST_LOCAL_IP, 24)]
 
     with (
         patch(
@@ -274,6 +275,10 @@ def mock_ivent_client(
         patch(
             "custom_components.ivent.config_flow.async_list_local_addresses",
             AsyncMock(return_value=listed),
+        ),
+        patch(
+            "custom_components.ivent.config_flow.async_list_local_ipv4_networks",
+            AsyncMock(return_value=listed_networks),
         ),
         patch(
             "custom_components.ivent.create_udp_socket",
