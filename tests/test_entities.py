@@ -30,6 +30,7 @@ from custom_components.ivent.const import (
 )
 from pyivent import (
     Device,
+    DeviceStatus,
     FanSpeed,
     Group,
     GroupStateUpdate,
@@ -193,8 +194,8 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
 
     mock_ivent_client.get_devices.return_value = [
         sample_devices[0],
-        replace(sample_devices[1], status=1024),
-        replace(sample_devices[2], status=99),
+        replace(sample_devices[1], status=DeviceStatus.FILTER_DIRTY),
+        replace(sample_devices[2], status=DeviceStatus(99)),
     ]
     await mock_config_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()

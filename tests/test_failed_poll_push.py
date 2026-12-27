@@ -325,7 +325,7 @@ async def test_successful_command_updates_restored_fan(
         await hass.async_block_till_done()
 
     set_updated.assert_not_called()
-    mock_ivent_client.set_group_remote.assert_awaited()
+    mock_ivent_client.modify_group.send.assert_awaited()
     living_fan = hass.states.get("fan.living_room")
     assert living_fan is not None
     assert living_fan.state == STATE_ON
@@ -364,7 +364,7 @@ async def test_unavailable_fan_does_not_receive_command(
     )
     await hass.async_block_till_done()
 
-    mock_ivent_client.set_group_remote.assert_not_awaited()
+    mock_ivent_client.modify_group.send.assert_not_awaited()
     bedroom_fan = hass.states.get("fan.bedroom")
     assert bedroom_fan is not None
     assert bedroom_fan.state == STATE_UNAVAILABLE
@@ -386,7 +386,7 @@ async def test_failed_command_keeps_restored_fan_remote(
     _push_group_state(mock_ivent_client, LIVING_ROOM_GROUP_ID, pushed_remote)
     await hass.async_block_till_done()
 
-    mock_ivent_client.set_group_remote.side_effect = IVentTimeoutError("timed out")
+    mock_ivent_client.modify_group.send.side_effect = IVentTimeoutError("timed out")
     with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             FAN_DOMAIN,
@@ -427,7 +427,7 @@ async def test_push_during_restored_fan_write_keeps_pushed_remote(
         _ = remote
         _push_group_state(mock_ivent_client, group_id, pushed_during_write)
 
-    mock_ivent_client.set_group_remote.side_effect = _set_and_push
+    mock_ivent_client.modify_group.send.side_effect = _set_and_push
 
     await hass.services.async_call(
         FAN_DOMAIN,

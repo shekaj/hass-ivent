@@ -65,7 +65,7 @@ def _bind_reachable_master(
     client.discover.side_effect = _discover
     client.get_groups.side_effect = _groups
     client.get_devices.side_effect = _devices
-    client.set_group_remote.side_effect = _write
+    client.modify_group.send.side_effect = _write
 
 
 async def _load_entry(
@@ -124,7 +124,7 @@ async def test_later_poll_and_write_use_rediscovered_address(
     assert mock_ivent_client.master_ip == NEW_MASTER_IP
 
     await coordinator.async_set_group_remote(LIVING_ROOM_GROUP_ID, sample_remote)
-    mock_ivent_client.set_group_remote.assert_awaited()
+    mock_ivent_client.modify_group.send.assert_awaited()
     assert mock_ivent_client.master_ip == NEW_MASTER_IP
 
 
@@ -150,7 +150,7 @@ async def test_rediscovery_caches_replacement_master_identity(
     assert coordinator.last_update_success
 
     await coordinator.async_set_group_remote(LIVING_ROOM_GROUP_ID, sample_remote)
-    mock_ivent_client.set_group_remote.assert_awaited()
+    mock_ivent_client.modify_group.send.assert_awaited()
     assert mock_ivent_client.master_mac == NEW_MASTER_MAC
 
 
@@ -217,7 +217,7 @@ async def test_write_timeout_does_not_rediscover(
     """Test a write timeout does not run discovery again."""
     await _load_entry(hass, mock_config_entry)
     coordinator = mock_config_entry.runtime_data
-    mock_ivent_client.set_group_remote.side_effect = IVentTimeoutError("timed out")
+    mock_ivent_client.modify_group.send.side_effect = IVentTimeoutError("timed out")
 
     with pytest.raises(HomeAssistantError) as exc_info:
         await coordinator.async_set_group_remote(LIVING_ROOM_GROUP_ID, sample_remote)

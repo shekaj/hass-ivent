@@ -266,7 +266,7 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
         """Send a RemoteControl update to the master and reflect accepted state."""
         push_seq_before = self._group_push_seq.get(group_id, 0)
         try:
-            await self.client.set_group_remote(group_id, remote)
+            await self.client.modify_group(group_id).with_remote(remote)
         except IVentAckError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

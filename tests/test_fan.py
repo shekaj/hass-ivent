@@ -136,7 +136,7 @@ async def test_fan_power_off_and_on_preserves_speed_and_family(
         blocking=True,
     )
 
-    group_id, sent_off = mock_ivent_client.set_group_remote.await_args.args
+    group_id, sent_off = mock_ivent_client.modify_group.send.await_args.args
     assert group_id == 0x55667788
     assert sent_off.work_mode == WorkMode.OFF
     assert sent_off.special_mode == SpecialMode.OFF
@@ -158,7 +158,7 @@ async def test_fan_power_off_and_on_preserves_speed_and_family(
         blocking=True,
     )
 
-    group_id, sent_on = mock_ivent_client.set_group_remote.await_args.args
+    group_id, sent_on = mock_ivent_client.modify_group.send.await_args.args
     assert group_id == 0x55667788
     assert sent_on.work_mode == WorkMode.BYPASS_MEDIUM
     assert sent_on.special_mode == SpecialMode.OFF
@@ -204,7 +204,7 @@ async def test_fan_set_percentage_levels(
         blocking=True,
     )
 
-    group_id, sent = mock_ivent_client.set_group_remote.await_args.args
+    group_id, sent = mock_ivent_client.modify_group.send.await_args.args
     assert group_id == 0x11223344
     assert sent.speed == expected_speed
     assert sent.work_mode == expected_work_mode
@@ -233,7 +233,7 @@ async def test_fan_set_percentage_zero_turns_off_and_clears_special_mode(
         {ATTR_ENTITY_ID: "fan.bedroom", ATTR_PERCENTAGE: 100},
         blocking=True,
     )
-    _, sent_high = mock_ivent_client.set_group_remote.await_args.args
+    _, sent_high = mock_ivent_client.modify_group.send.await_args.args
     assert sent_high.work_mode == WorkMode.BYPASS_HIGH
     assert sent_high.speed == FanSpeed.HIGH
     assert sent_high.special_mode == SpecialMode.OFF
@@ -245,7 +245,7 @@ async def test_fan_set_percentage_zero_turns_off_and_clears_special_mode(
         {ATTR_ENTITY_ID: "fan.bedroom", ATTR_PERCENTAGE: 0},
         blocking=True,
     )
-    _, sent_off = mock_ivent_client.set_group_remote.await_args.args
+    _, sent_off = mock_ivent_client.modify_group.send.await_args.args
     assert sent_off.work_mode == WorkMode.OFF
     assert sent_off.special_mode == SpecialMode.OFF
 
@@ -272,7 +272,7 @@ async def test_fan_set_preset_mode_families_and_special_modes(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_PRESET_MODE: PRESET_BYPASS},
         blocking=True,
     )
-    _, sent = mock_ivent_client.set_group_remote.await_args.args
+    _, sent = mock_ivent_client.modify_group.send.await_args.args
     assert sent.family == WorkModeFamily.BYPASS
     assert sent.work_mode == WorkMode.BYPASS_LOW
     assert sent.special_mode == SpecialMode.OFF
@@ -289,7 +289,7 @@ async def test_fan_set_preset_mode_families_and_special_modes(
             {ATTR_ENTITY_ID: "fan.living_room", ATTR_PRESET_MODE: preset},
             blocking=True,
         )
-        _, sent = mock_ivent_client.set_group_remote.await_args.args
+        _, sent = mock_ivent_client.modify_group.send.await_args.args
         assert sent.special_mode == expected_special
         assert sent.work_mode == WorkMode.BYPASS_LOW
         assert sent.speed == FanSpeed.LOW
@@ -305,7 +305,7 @@ async def test_fan_set_preset_mode_families_and_special_modes(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_PRESET_MODE: PRESET_HEAT_RECOVERY},
         blocking=True,
     )
-    _, sent = mock_ivent_client.set_group_remote.await_args.args
+    _, sent = mock_ivent_client.modify_group.send.await_args.args
     assert sent.family == WorkModeFamily.HEAT_RECOVERY
     assert sent.work_mode == WorkMode.HEAT_RECOVERY_LOW
     assert sent.special_mode == SpecialMode.OFF
@@ -323,7 +323,7 @@ async def test_fan_set_preset_mode_families_and_special_modes(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_PRESET_MODE: PRESET_BYPASS},
         blocking=True,
     )
-    _, sent_off_family = mock_ivent_client.set_group_remote.await_args.args
+    _, sent_off_family = mock_ivent_client.modify_group.send.await_args.args
     assert sent_off_family.work_mode == WorkMode.OFF
     assert sent_off_family.family == WorkModeFamily.BYPASS
     assert sent_off_family.special_mode == SpecialMode.OFF
@@ -334,7 +334,7 @@ async def test_fan_set_preset_mode_families_and_special_modes(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_PRESET_MODE: PRESET_BOOST},
         blocking=True,
     )
-    _, sent_on_boost = mock_ivent_client.set_group_remote.await_args.args
+    _, sent_on_boost = mock_ivent_client.modify_group.send.await_args.args
     assert sent_on_boost.work_mode == WorkMode.BYPASS_LOW
     assert sent_on_boost.special_mode == SpecialMode.BOOST
 
@@ -364,7 +364,7 @@ async def test_fan_turn_on_with_percentage_and_preset_mode(
         {ATTR_ENTITY_ID: "fan.living_room"},
         blocking=True,
     )
-    mock_ivent_client.set_group_remote.reset_mock()
+    mock_ivent_client.modify_group.send.reset_mock()
 
     # turn_on with percentage + family preset -> single RPC call
     await hass.services.async_call(
@@ -377,15 +377,15 @@ async def test_fan_turn_on_with_percentage_and_preset_mode(
         },
         blocking=True,
     )
-    assert mock_ivent_client.set_group_remote.await_count == 1
-    _, sent = mock_ivent_client.set_group_remote.await_args.args
+    assert mock_ivent_client.modify_group.send.await_count == 1
+    _, sent = mock_ivent_client.modify_group.send.await_args.args
     assert sent.family == WorkModeFamily.BYPASS
     assert sent.speed == FanSpeed.HIGH
     assert sent.work_mode == WorkMode.BYPASS_HIGH
     assert sent.special_mode == SpecialMode.OFF
 
     # turn_on with percentage + special preset -> single RPC call
-    mock_ivent_client.set_group_remote.reset_mock()
+    mock_ivent_client.modify_group.send.reset_mock()
     await hass.services.async_call(
         FAN_DOMAIN,
         SERVICE_TURN_ON,
@@ -396,8 +396,8 @@ async def test_fan_turn_on_with_percentage_and_preset_mode(
         },
         blocking=True,
     )
-    assert mock_ivent_client.set_group_remote.await_count == 1
-    _, sent = mock_ivent_client.set_group_remote.await_args.args
+    assert mock_ivent_client.modify_group.send.await_count == 1
+    _, sent = mock_ivent_client.modify_group.send.await_args.args
     assert sent.speed == FanSpeed.MEDIUM
     assert sent.work_mode == WorkMode.BYPASS_MEDIUM
     assert sent.special_mode == SpecialMode.NIGHT
@@ -409,7 +409,7 @@ async def test_fan_turn_on_with_percentage_and_preset_mode(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_PERCENTAGE: 0},
         blocking=True,
     )
-    _, sent_off = mock_ivent_client.set_group_remote.await_args.args
+    _, sent_off = mock_ivent_client.modify_group.send.await_args.args
     assert sent_off.work_mode == WorkMode.OFF
     assert sent_off.special_mode == SpecialMode.OFF
 
@@ -675,7 +675,7 @@ async def test_fan_set_direction(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_PRESET_MODE: PRESET_BYPASS},
         blocking=True,
     )
-    mock_ivent_client.set_group_remote.reset_mock()
+    mock_ivent_client.modify_group.send.reset_mock()
 
     await hass.services.async_call(
         FAN_DOMAIN,
@@ -683,7 +683,7 @@ async def test_fan_set_direction(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_DIRECTION: DIRECTION_REVERSE},
         blocking=True,
     )
-    group_id, sent_rev = mock_ivent_client.set_group_remote.await_args.args
+    group_id, sent_rev = mock_ivent_client.modify_group.send.await_args.args
     assert group_id == 0x11223344
     assert sent_rev.bypass_rotation == BypassRotation.REVERSE
     assert sent_rev.family == WorkModeFamily.BYPASS
@@ -700,7 +700,7 @@ async def test_fan_set_direction(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_DIRECTION: DIRECTION_FORWARD},
         blocking=True,
     )
-    _, sent_fwd = mock_ivent_client.set_group_remote.await_args.args
+    _, sent_fwd = mock_ivent_client.modify_group.send.await_args.args
     assert sent_fwd.bypass_rotation == BypassRotation.FORWARD
     assert sent_fwd.family == WorkModeFamily.BYPASS
     assert sent_fwd.work_mode == WorkMode.BYPASS_LOW
@@ -718,7 +718,7 @@ async def test_heat_recovery_rejects_direction_service_call(
 ) -> None:
     """Test set_direction fails in Heat Recovery without writing the remote."""
     await _setup_entry(hass, mock_config_entry)
-    mock_ivent_client.set_group_remote.reset_mock()
+    mock_ivent_client.modify_group.send.reset_mock()
 
     with pytest.raises(ServiceNotSupported):
         await hass.services.async_call(
@@ -728,7 +728,7 @@ async def test_heat_recovery_rejects_direction_service_call(
             blocking=True,
         )
 
-    mock_ivent_client.set_group_remote.assert_not_awaited()
+    mock_ivent_client.modify_group.send.assert_not_awaited()
     coordinator = mock_config_entry.runtime_data
     remote = coordinator.data.groups[0x11223344].remote
     assert remote.family == WorkModeFamily.HEAT_RECOVERY
@@ -750,7 +750,7 @@ async def test_unknown_direction_in_bypass_is_rejected(
         {ATTR_ENTITY_ID: "fan.living_room", ATTR_PRESET_MODE: PRESET_BYPASS},
         blocking=True,
     )
-    mock_ivent_client.set_group_remote.reset_mock()
+    mock_ivent_client.modify_group.send.reset_mock()
 
     with pytest.raises(ServiceValidationError) as exc_info:
         await hass.services.async_call(
@@ -761,7 +761,7 @@ async def test_unknown_direction_in_bypass_is_rejected(
         )
 
     assert exc_info.value.translation_key == "invalid_direction"
-    mock_ivent_client.set_group_remote.assert_not_awaited()
+    mock_ivent_client.modify_group.send.assert_not_awaited()
 
 
 def test_direction_labels_stay_forward_and_reverse() -> None:
@@ -805,7 +805,7 @@ async def test_fan_echoes_timing_fields_and_respects_concurrent_push(
                 )
             )
 
-    mock_ivent_client.set_group_remote.side_effect = _set_and_push
+    mock_ivent_client.modify_group.send.side_effect = _set_and_push
 
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
@@ -818,7 +818,7 @@ async def test_fan_echoes_timing_fields_and_respects_concurrent_push(
         blocking=True,
     )
 
-    _, sent = mock_ivent_client.set_group_remote.await_args.args
+    _, sent = mock_ivent_client.modify_group.send.await_args.args
     assert sent.special_mode_ends_at == 1700003600
     assert sent.work_mode_changed_at == 1700000000
     assert sent.current_mode_duration_in == 65
@@ -849,7 +849,7 @@ async def test_fan_write_errors_map_to_homeassistant_error(
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    mock_ivent_client.set_group_remote.side_effect = client_error
+    mock_ivent_client.modify_group.send.side_effect = client_error
 
     with pytest.raises(HomeAssistantError) as exc_info:
         await hass.services.async_call(

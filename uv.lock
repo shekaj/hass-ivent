@@ -1129,7 +1129,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyivent", specifier = "==0.2.0" }]
+requires-dist = [{ name = "pyivent", specifier = "==0.3.0" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2111,14 +2111,14 @@ wheels = [
 
 [[package]]
 name = "pyivent"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/82/28/d5650416aca545d2d77e67f6c49d927d707807603c37c6b2456c79f537ce/pyivent-0.2.0.tar.gz", hash = "sha256:57e00881722129690e8d41690bc3f6aee7f64f449529e2247f1408bee1060c5a", size = 30550, upload-time = "2026-12-23T13:52:07.571Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/de/94/8573d3dd11ca27ff38e8a80a5565ff0d0457c559a53167907d65420d6b57/pyivent-0.3.0.tar.gz", hash = "sha256:03a748dfbe53d09d8a1f2c8f681efb95af6d303df7b844a0f7f4f0aff56c0d6d", size = 36349, upload-time = "2026-12-27T20:08:20.289Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/31/11/4a58aaea9d5ff837a64e833167b7c9d8596302e690f69ee232a8ad72a5bc/pyivent-0.2.0-py3-none-any.whl", hash = "sha256:1fb5c0028eb3c2024b83b606c59eb23b91dc6e212390864d5dc79d8feacf6b34", size = 22739, upload-time = "2026-12-23T13:52:06.388Z" },
+    { url = "https://files.pythonhosted.org/packages/57/93/ece4bbdaf3f51635ccdba80ab1469ff34a4596bf1663e87ac6f3041b6250/pyivent-0.3.0-py3-none-any.whl", hash = "sha256:769d24829266a56f1f28ba96c8ccf44ddac8b0a872323d0f56dc11580afa1a5c", size = 25416, upload-time = "2026-12-27T20:08:19.245Z" },
 ]
 
 [[package]]

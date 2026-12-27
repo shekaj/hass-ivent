@@ -17,7 +17,7 @@
     "pyivent"
   ],
   "requirements": [
-    "pyivent==0.2.0"
+    "pyivent==0.3.0"
   ],
   "version": "0.1.0"
 }

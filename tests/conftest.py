@@ -20,6 +20,7 @@ from custom_components.ivent.network import LocalIPv4, LocalIPv4Network
 from pyivent import (
     BypassRotation,
     Device,
+    DeviceStatus,
     FanSpeed,
     FirmwareVersion,
     Group,
@@ -30,6 +31,7 @@ from pyivent import (
     WorkMode,
     WorkModeFamily,
 )
+from pyivent.client import GroupModify
 
 TEST_LOCATION_ID = 3976804361735287565
 TEST_LOCAL_IP = "192.0.2.20"
@@ -104,7 +106,7 @@ def sample_devices() -> list[Device]:
             name="Living Room Unit 1",
             firmware_version=FirmwareVersion.from_int(123),
             ip=TEST_MASTER_IP,
-            status=0,
+            status=DeviceStatus(0),
         ),
         Device(
             mac="02:00:00:00:00:02",
@@ -115,7 +117,7 @@ def sample_devices() -> list[Device]:
             name="Living Room Unit 2",
             firmware_version=FirmwareVersion.from_int(123),
             ip="192.0.2.11",
-            status=0,
+            status=DeviceStatus(0),
         ),
         Device(
             mac="02:00:00:00:00:03",
@@ -126,7 +128,7 @@ def sample_devices() -> list[Device]:
             name="Bedroom Unit 1",
             firmware_version=FirmwareVersion.from_int(122),
             ip="192.0.2.12",
-            status=0,
+            status=DeviceStatus(0),
         ),
     ]
 
@@ -177,7 +179,17 @@ def mock_ivent_client(
     client.get_network_hash = AsyncMock(return_value=0xABCDEF01)
     client.get_groups = paged_list_mock(sample_groups)
     client.get_devices = paged_list_mock(sample_devices)
-    client.set_group_remote = AsyncMock()
+    # Real GroupModify builder; .send stands in for the UDP _send path in tests.
+    modify_group_send = AsyncMock()
+
+    class _RecordingGroupModify(GroupModify):
+        async def _send(self) -> None:
+            await modify_group_send(self._group_id, self._remote)
+
+    client.modify_group = MagicMock(
+        side_effect=lambda group_id: _RecordingGroupModify(client, group_id)
+    )
+    client.modify_group.send = modify_group_send
 
     def _register_group_state(
         cb: Callable[[GroupStateUpdate], None],

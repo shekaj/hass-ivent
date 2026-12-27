@@ -15,6 +15,7 @@ from custom_components.ivent.const import DOMAIN, LIST_PAGE_LIMIT
 from custom_components.ivent.coordinator import async_fetch_paged_list
 from pyivent import (
     Device,
+    DeviceStatus,
     FirmwareVersion,
     Group,
     IVentTimeoutError,
@@ -44,7 +45,7 @@ def _devices(count: int, group_id: int) -> list[Device]:
             name=f"Unit {index:02d}",
             firmware_version=FirmwareVersion.from_int(123),
             ip=f"192.0.2.{index + 20}",
-            status=0,
+            status=DeviceStatus(0),
         )
         for index in range(count)
     ]

@@ -173,7 +173,7 @@ async def test_manual_entry_still_asks_for_current_fields(
     }
 
 
-def test_pyivent_020_exports_auto_discover() -> None:
+def test_pyivent_exports_auto_discover() -> None:
     """Test the pinned package exports auto_discover and AutoDiscoverResult."""
     assert callable(auto_discover)
     result = AutoDiscoverResult(
