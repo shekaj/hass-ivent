@@ -873,7 +873,7 @@ async def test_unit_devices_expose_diagnostics_and_config_switch(
     mock_config_entry: MockConfigEntry,
     mock_ivent_client: MagicMock,
 ) -> None:
-    """Test units expose diagnostics plus the reverse-flow config switch."""
+    """Test units expose diagnostics, reverse-flow switch, and identify button."""
     _ = mock_ivent_client
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
@@ -893,10 +893,12 @@ async def test_unit_devices_expose_diagnostics_and_config_switch(
         for entity in entity_registry.entities.values()
         if entity.device_id in child_device_ids
     ]
-    assert len(unit_entities) == 15
+    assert len(unit_entities) == 18
     assert {entity.domain for entity in unit_entities} == {
         "sensor",
         "binary_sensor",
         "switch",
+        "button",
     }
     assert sum(1 for entity in unit_entities if entity.domain == "switch") == 3
+    assert sum(1 for entity in unit_entities if entity.domain == "button") == 3

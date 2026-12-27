@@ -199,6 +199,7 @@ def mock_ivent_client(
         side_effect=lambda device: _RecordingDeviceModify(client, device)
     )
     client.modify_device.send = modify_device_send
+    client.identify_device = AsyncMock()
 
     def _register_group_state(
         cb: Callable[[GroupStateUpdate], None],

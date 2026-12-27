@@ -28,6 +28,7 @@ PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
     Platform.SWITCH,
+    Platform.BUTTON,
 ]
 
 __all__ = ["PLATFORMS", "IVentConfigEntry", "async_setup_entry", "async_unload_entry"]
@@ -49,8 +50,6 @@ def _async_remove_legacy_entities(
         entry.entry_id
     ):
         unique_id = entity_entry.unique_id
-        if unique_id is None:
-            continue
         for domain, suffix in _LEGACY_ENTITY_UNIQUE_ID_SUFFIXES:
             if entity_entry.domain == domain and unique_id.endswith(suffix):
                 registry.async_remove(entity_entry.entity_id)

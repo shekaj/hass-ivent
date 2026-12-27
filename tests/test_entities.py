@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from unittest.mock import MagicMock
 
+from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
+from homeassistant.components.button.const import SERVICE_PRESS, ButtonDeviceClass
 from homeassistant.components.fan import (
     ATTR_DIRECTION,
     ATTR_PERCENTAGE,
@@ -21,6 +23,7 @@ from homeassistant.const import (
     STATE_OFF,
     STATE_ON,
     STATE_UNKNOWN,
+    EntityCategory,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -182,11 +185,18 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     assert alive_1.state == STATE_ON
     assert rev_1 is not None
     assert rev_1.state == STATE_OFF
+    identify_1 = hass.states.get("button.living_room_living_room_unit_1_identify")
+    assert identify_1 is not None
+    assert identify_1.attributes[ATTR_DEVICE_CLASS] == ButtonDeviceClass.IDENTIFY
+    assert identify_1.attributes[ATTR_FRIENDLY_NAME] == "Living Room Unit 1 Identify"
 
     # Living Room Unit 2 (reverse_flow=True)
     rev_2 = hass.states.get("switch.living_room_living_room_unit_2_reverse_airflow")
     assert rev_2 is not None
     assert rev_2.state == STATE_ON
+    identify_2 = hass.states.get("button.living_room_living_room_unit_2_identify")
+    assert identify_2 is not None
+    assert identify_2.attributes[ATTR_DEVICE_CLASS] == ButtonDeviceClass.IDENTIFY
 
     # Bedroom Unit 1 (alive=False)
     alive_3 = hass.states.get("binary_sensor.bedroom_bedroom_unit_1_connectivity")
@@ -195,6 +205,9 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     assert alive_3.state == STATE_OFF
     assert rssi_3 is not None
     assert rssi_3.state == "-67"
+    identify_3 = hass.states.get("button.bedroom_bedroom_unit_1_identify")
+    assert identify_3 is not None
+    assert identify_3.attributes[ATTR_DEVICE_CLASS] == ButtonDeviceClass.IDENTIFY
 
     mock_ivent_client.get_devices.return_value = [
         sample_devices[0],
@@ -252,6 +265,38 @@ async def test_reverse_flow_switch_writes_modify_device(
     state = hass.states.get(entity_id)
     assert state is not None
     assert state.state == STATE_OFF
+
+
+async def test_identify_button_calls_identify_device(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+) -> None:
+    """Test identify button sends identify_device to the matching unit."""
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_id = "button.living_room_living_room_unit_1_identify"
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes[ATTR_DEVICE_CLASS] == ButtonDeviceClass.IDENTIFY
+
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    assert entry is not None
+    assert entry.entity_category is EntityCategory.DIAGNOSTIC
+
+    mock_ivent_client.identify_device.reset_mock()
+    await hass.services.async_call(
+        BUTTON_DOMAIN,
+        SERVICE_PRESS,
+        {ATTR_ENTITY_ID: entity_id},
+        blocking=True,
+    )
+    mock_ivent_client.identify_device.assert_awaited_once()
+    device = mock_ivent_client.identify_device.await_args.args[0]
+    assert device.mac == TEST_MASTER_MAC
 
 
 async def test_group_special_mode_end_timestamp_sensor(
