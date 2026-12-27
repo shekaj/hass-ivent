@@ -35,12 +35,6 @@ UNIT_BINARY_SENSOR_DESCRIPTIONS: tuple[IVentBinarySensorEntityDescription, ...] 
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.alive,
     ),
-    IVentBinarySensorEntityDescription(
-        key="reverse_flow",
-        translation_key="reverse_flow",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: device.reverse_flow,
-    ),
 )
 
 

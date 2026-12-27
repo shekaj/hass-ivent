@@ -11,9 +11,13 @@ from homeassistant.components.fan import (
     ATTR_PRESET_MODE,
     DIRECTION_REVERSE,
 )
+from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
 from homeassistant.const import (
     ATTR_DEVICE_CLASS,
+    ATTR_ENTITY_ID,
     ATTR_FRIENDLY_NAME,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
     STATE_UNKNOWN,
@@ -154,7 +158,7 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     mock_ivent_client: MagicMock,
     sample_devices: list[Device],
 ) -> None:
-    """Test diagnostic sensors and binary sensors created per unit."""
+    """Test per-unit diagnostics and the reverse-flow config switch."""
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
@@ -166,7 +170,7 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     alive_1 = hass.states.get(
         "binary_sensor.living_room_living_room_unit_1_connectivity"
     )
-    rev_1 = hass.states.get("binary_sensor.living_room_living_room_unit_1_reverse_flow")
+    rev_1 = hass.states.get("switch.living_room_living_room_unit_1_reverse_airflow")
 
     assert rssi_1 is not None
     assert rssi_1.state == "-52"
@@ -180,7 +184,7 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     assert rev_1.state == STATE_OFF
 
     # Living Room Unit 2 (reverse_flow=True)
-    rev_2 = hass.states.get("binary_sensor.living_room_living_room_unit_2_reverse_flow")
+    rev_2 = hass.states.get("switch.living_room_living_room_unit_2_reverse_airflow")
     assert rev_2 is not None
     assert rev_2.state == STATE_ON
 
@@ -206,6 +210,48 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     assert status_2.state == "clean_filter"
     assert status_3 is not None
     assert status_3.state == "unknown"
+
+
+async def test_reverse_flow_switch_writes_modify_device(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+) -> None:
+    """Test reverse-flow switch toggles via modify_device().with_reverse_flow()."""
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_id = "switch.living_room_living_room_unit_1_reverse_airflow"
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == STATE_OFF
+
+    await hass.services.async_call(
+        SWITCH_DOMAIN,
+        SERVICE_TURN_ON,
+        {ATTR_ENTITY_ID: entity_id},
+        blocking=True,
+    )
+    device, reverse_flow = mock_ivent_client.modify_device.send.await_args.args
+    assert device.mac == TEST_MASTER_MAC
+    assert reverse_flow is True
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == STATE_ON
+
+    await hass.services.async_call(
+        SWITCH_DOMAIN,
+        SERVICE_TURN_OFF,
+        {ATTR_ENTITY_ID: entity_id},
+        blocking=True,
+    )
+    device, reverse_flow = mock_ivent_client.modify_device.send.await_args.args
+    assert device.mac == TEST_MASTER_MAC
+    assert reverse_flow is False
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == STATE_OFF
 
 
 async def test_group_special_mode_end_timestamp_sensor(
@@ -485,7 +531,7 @@ async def test_upstream_rename_matches_by_unique_id_and_updates_registry_live(
     assert "Hallway Unit" in unit_2_rssi.attributes[ATTR_FRIENDLY_NAME]
 
     unit_2_rev = hass.states.get(
-        "binary_sensor.living_room_living_room_unit_2_reverse_flow"
+        "switch.living_room_living_room_unit_2_reverse_airflow"
     )
     assert unit_2_rev is not None
     assert unit_2_rev.state == STATE_OFF

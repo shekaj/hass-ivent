@@ -31,7 +31,7 @@ from pyivent import (
     WorkMode,
     WorkModeFamily,
 )
-from pyivent.client import GroupModify
+from pyivent.client import DeviceModify, GroupModify
 
 TEST_LOCATION_ID = 3976804361735287565
 TEST_LOCAL_IP = "192.0.2.20"
@@ -179,17 +179,26 @@ def mock_ivent_client(
     client.get_network_hash = AsyncMock(return_value=0xABCDEF01)
     client.get_groups = paged_list_mock(sample_groups)
     client.get_devices = paged_list_mock(sample_devices)
-    # Real GroupModify builder; .send stands in for the UDP _send path in tests.
+    # Real builders; .send stands in for the UDP _send path in tests.
     modify_group_send = AsyncMock()
+    modify_device_send = AsyncMock()
 
     class _RecordingGroupModify(GroupModify):
         async def _send(self) -> None:
             await modify_group_send(self._group_id, self._remote)
 
+    class _RecordingDeviceModify(DeviceModify):
+        async def _send(self) -> None:
+            await modify_device_send(self._device, self._reverse_flow)
+
     client.modify_group = MagicMock(
         side_effect=lambda group_id: _RecordingGroupModify(client, group_id)
     )
     client.modify_group.send = modify_group_send
+    client.modify_device = MagicMock(
+        side_effect=lambda device: _RecordingDeviceModify(client, device)
+    )
+    client.modify_device.send = modify_device_send
 
     def _register_group_state(
         cb: Callable[[GroupStateUpdate], None],

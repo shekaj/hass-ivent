@@ -1,0 +1,9 @@
+{
+  "entity": {
+    "switch": {
+      "reverse_flow": {
+        "default": "mdi:waves-arrow-left"
+      }
+    }
+  }
+}

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
 
 from pyivent import (
     DEFAULT_PORT,
@@ -26,9 +27,34 @@ PLATFORMS: list[Platform] = [
     Platform.FAN,
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
+    Platform.SWITCH,
 ]
 
 __all__ = ["PLATFORMS", "IVentConfigEntry", "async_setup_entry", "async_unload_entry"]
+
+# (platform, unique_id suffix) for entities this integration no longer creates.
+_LEGACY_ENTITY_UNIQUE_ID_SUFFIXES: tuple[tuple[Platform, str], ...] = (
+    (Platform.BINARY_SENSOR, "_reverse_flow"),
+)
+
+
+@callback
+def _async_remove_legacy_entities(
+    hass: HomeAssistant,
+    entry: IVentConfigEntry,
+) -> None:
+    """Drop registry rows for entities this integration no longer creates."""
+    registry = er.async_get(hass)
+    for entity_entry in registry.entities.get_entries_for_config_entry_id(
+        entry.entry_id
+    ):
+        unique_id = entity_entry.unique_id
+        if unique_id is None:
+            continue
+        for domain, suffix in _LEGACY_ENTITY_UNIQUE_ID_SUFFIXES:
+            if entity_entry.domain == domain and unique_id.endswith(suffix):
+                registry.async_remove(entity_entry.entity_id)
+                break
 
 
 async def _async_require_stored_local_ip(
@@ -136,6 +162,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IVentConfigEntry) -> boo
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_handle_stop)
     )
 
+    _async_remove_legacy_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

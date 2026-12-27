@@ -868,12 +868,12 @@ async def test_fan_write_errors_map_to_homeassistant_error(
     mock_ivent_client.discover.assert_awaited_once()
 
 
-async def test_unit_devices_remain_read_only(
+async def test_unit_devices_expose_diagnostics_and_config_switch(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_ivent_client: MagicMock,
 ) -> None:
-    """Test physical ventilation units expose only read-only diagnostic entities."""
+    """Test units expose diagnostics plus the reverse-flow config switch."""
     _ = mock_ivent_client
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
@@ -894,4 +894,9 @@ async def test_unit_devices_remain_read_only(
         if entity.device_id in child_device_ids
     ]
     assert len(unit_entities) == 15
-    assert {entity.domain for entity in unit_entities} == {"sensor", "binary_sensor"}
+    assert {entity.domain for entity in unit_entities} == {
+        "sensor",
+        "binary_sensor",
+        "switch",
+    }
+    assert sum(1 for entity in unit_entities if entity.domain == "switch") == 3

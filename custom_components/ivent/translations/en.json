@@ -86,9 +86,9 @@
         }
       }
     },
-    "binary_sensor": {
+    "switch": {
       "reverse_flow": {
-        "name": "Reverse flow"
+        "name": "Reverse airflow"
       }
     }
   },
@@ -101,6 +101,9 @@
     },
     "command_timeout": {
       "message": "Timed out waiting for i-Vent master to acknowledge the command"
+    },
+    "device_unavailable": {
+      "message": "Ventilation unit is currently unavailable"
     },
     "group_unavailable": {
       "message": "Ventilation group is currently unavailable"

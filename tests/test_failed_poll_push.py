@@ -41,7 +41,7 @@ BEDROOM_GROUP_ID = 0x55667788
 KITCHEN_GROUP_ID = 0xAABBCCDD
 UNIT_RSSI_ENTITY = "sensor.living_room_living_room_unit_1_signal_strength"
 UNIT_ALIVE_ENTITY = "binary_sensor.living_room_living_room_unit_1_connectivity"
-UNIT_REVERSE_ENTITY = "binary_sensor.living_room_living_room_unit_1_reverse_flow"
+UNIT_REVERSE_ENTITY = "switch.living_room_living_room_unit_1_reverse_airflow"
 
 
 def _fail_polls(client: MagicMock) -> Callable[[], None]:
@@ -109,7 +109,7 @@ def _assert_all_entities_unavailable(hass: HomeAssistant) -> None:
 
 
 def _assert_unit_diagnostics_unavailable(hass: HomeAssistant) -> None:
-    """Assert living-room unit sensors and binary sensors stay unavailable."""
+    """Assert living-room unit sensors and switches stay unavailable."""
     rssi_state = hass.states.get(UNIT_RSSI_ENTITY)
     alive_state = hass.states.get(UNIT_ALIVE_ENTITY)
     reverse_state = hass.states.get(UNIT_REVERSE_ENTITY)

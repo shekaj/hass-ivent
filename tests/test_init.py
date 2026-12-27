@@ -6,12 +6,43 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ivent import IVentConfigEntry, async_unload_entry
+from custom_components.ivent.const import DOMAIN
 from pyivent import FanSpeed, GroupStateUpdate, IVentTimeoutError, RemoteControl
+
+from .conftest import TEST_MASTER_MAC
+
+
+async def test_setup_removes_legacy_entities(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+) -> None:
+    """Test setup drops registry rows listed in _LEGACY_ENTITY_UNIQUE_ID_SUFFIXES."""
+    _ = mock_ivent_client
+    mock_config_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    legacy = registry.async_get_or_create(
+        Platform.BINARY_SENSOR,
+        DOMAIN,
+        f"{TEST_MASTER_MAC}_reverse_flow",
+        config_entry=mock_config_entry,
+        suggested_object_id="living_room_living_room_unit_1_reverse_flow",
+    )
+
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert registry.async_get(legacy.entity_id) is None
+    switch = registry.async_get("switch.living_room_living_room_unit_1_reverse_airflow")
+    assert switch is not None
+    assert switch.entity_category is EntityCategory.CONFIG
 
 
 async def test_setup_and_unload_entry(
