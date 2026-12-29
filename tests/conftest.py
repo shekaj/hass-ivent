@@ -18,14 +18,17 @@ from custom_components.ivent.const import (
 )
 from custom_components.ivent.network import LocalIPv4, LocalIPv4Network
 from pyivent import (
+    BuzzerWorkMode,
     BypassRotation,
     Device,
     DeviceStatus,
     FanSpeed,
     FirmwareVersion,
     Group,
+    GroupDetail,
     GroupStateUpdate,
     Hello,
+    LedWorkMode,
     RemoteControl,
     SpecialMode,
     WorkMode,
@@ -150,6 +153,7 @@ def mock_config_entry() -> MockConfigEntry:
 
 @pytest.fixture
 def mock_ivent_client(
+    sample_remote: RemoteControl,
     sample_groups: list[Group],
     sample_devices: list[Device],
 ) -> Generator[MagicMock]:
@@ -183,9 +187,42 @@ def mock_ivent_client(
     modify_group_send = AsyncMock()
     modify_device_send = AsyncMock()
 
+    # Stateful LED/buzzer modes per group; unlisted groups report On/On.
+    group_modes: dict[int, dict[str, int]] = {}
+    mode_send = AsyncMock()
+
+    def _modes(group_id: int) -> dict[str, int]:
+        return group_modes.setdefault(
+            group_id,
+            {"led_mode": int(LedWorkMode.ON), "buzzer_mode": int(BuzzerWorkMode.ON)},
+        )
+
+    async def _group_detail(group_id: int) -> GroupDetail:
+        modes = _modes(group_id)
+        return GroupDetail(
+            id=group_id,
+            name="",
+            remote=sample_remote,
+            led_mode=modes["led_mode"],
+            buzzer_mode=modes["buzzer_mode"],
+        )
+
+    client.get_group_detail = AsyncMock(side_effect=_group_detail)
+    client.group_modes = group_modes
+
     class _RecordingGroupModify(GroupModify):
         async def _send(self) -> None:
-            await modify_group_send(self._group_id, self._remote)
+            if self._led_mode is None and self._buzzer_mode is None:
+                await modify_group_send(self._group_id, self._remote)
+                return
+            assert self._remote is None
+            led = None if self._led_mode is None else int(self._led_mode)
+            buzzer = None if self._buzzer_mode is None else int(self._buzzer_mode)
+            await mode_send(self._group_id, led, buzzer)
+            if led is not None:
+                _modes(self._group_id)["led_mode"] = led
+            if buzzer is not None:
+                _modes(self._group_id)["buzzer_mode"] = buzzer
 
     class _RecordingDeviceModify(DeviceModify):
         async def _send(self) -> None:
@@ -195,6 +232,7 @@ def mock_ivent_client(
         side_effect=lambda group_id: _RecordingGroupModify(client, group_id)
     )
     client.modify_group.send = modify_group_send
+    client.modify_group.send_mode = mode_send
     client.modify_device = MagicMock(
         side_effect=lambda device: _RecordingDeviceModify(client, device)
     )

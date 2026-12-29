@@ -29,6 +29,7 @@ PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.SWITCH,
     Platform.BUTTON,
+    Platform.SELECT,
 ]
 
 __all__ = ["PLATFORMS", "IVentConfigEntry", "async_setup_entry", "async_unload_entry"]
