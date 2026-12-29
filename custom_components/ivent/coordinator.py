@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from contextlib import suppress
-from dataclasses import dataclass, replace
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field, replace
 import logging
 import socket
 
@@ -16,6 +16,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from pyivent import (
+    BuzzerWorkMode,
     Device,
     DeviceStatus,
     Group,
@@ -25,10 +26,16 @@ from pyivent import (
     IVentClient,
     IVentError,
     IVentTimeoutError,
+    LedWorkMode,
     RemoteControl,
 )
 
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, LIST_PAGE_LIMIT, MANUFACTURER
+from .const import (
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    LIST_PAGE_LIMIT,
+    MANUFACTURER,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,11 +95,62 @@ async def async_fetch_paged_list[ItemT](
 
 
 @dataclass(frozen=True, slots=True)
+class IVentGroup(Group):
+    """A ventilation group together with its LED and buzzer modes."""
+
+    led_mode: int = field(kw_only=True)
+    buzzer_mode: int = field(kw_only=True)
+
+
+async def _async_fetch_groups(client: IVentClient) -> dict[int, IVentGroup]:
+    """Read the group list and complete each group with its details."""
+    groups: dict[int, IVentGroup] = {}
+    for group in await async_fetch_paged_list(client.get_groups):
+        detail = await client.get_group_detail(group.id)
+        groups[group.id] = IVentGroup(
+            id=group.id,
+            name=group.name,
+            remote=group.remote,
+            profile=group.profile,
+            live_cycle_a=group.live_cycle_a,
+            live_cycle_b=group.live_cycle_b,
+            trailing=group.trailing,
+            led_mode=detail.led_mode,
+            buzzer_mode=detail.buzzer_mode,
+        )
+    return groups
+
+
+@dataclass(frozen=True, slots=True)
 class IVentData:
     """Snapshot of state for an i-Vent location."""
 
-    groups: dict[int, Group]
+    groups: dict[int, IVentGroup]
     devices: dict[str, Device]
+
+
+@contextmanager
+def _translate_command_errors() -> Iterator[None]:
+    """Map pyivent write errors to translated Home Assistant errors."""
+    try:
+        yield
+    except IVentAckError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_rejected",
+            translation_placeholders={"status": str(err.status)},
+        ) from err
+    except IVentTimeoutError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_timeout",
+        ) from err
+    except IVentError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
 
 
 class IVentCoordinator(DataUpdateCoordinator[IVentData]):
@@ -131,7 +189,7 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
     @callback
     def _async_sync_device_registry(
         self,
-        groups: dict[int, Group],
+        groups: Mapping[int, Group],
         devices: dict[str, Device],
     ) -> None:
         """Create, update, reparent, or remove group and unit device entries."""
@@ -266,25 +324,8 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
     ) -> None:
         """Send a RemoteControl update to the master and reflect accepted state."""
         push_seq_before = self._group_push_seq.get(group_id, 0)
-        try:
+        with _translate_command_errors():
             await self.client.modify_group(group_id).with_remote(remote)
-        except IVentAckError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_rejected",
-                translation_placeholders={"status": str(err.status)},
-            ) from err
-        except IVentTimeoutError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_timeout",
-            ) from err
-        except IVentError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
 
         if (
             self._group_push_seq.get(group_id, 0) != push_seq_before
@@ -320,25 +361,8 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
                 translation_domain=DOMAIN,
                 translation_key="device_unavailable",
             )
-        try:
+        with _translate_command_errors():
             await self.client.modify_device(device).with_reverse_flow(reverse_flow)
-        except IVentAckError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_rejected",
-                translation_placeholders={"status": str(err.status)},
-            ) from err
-        except IVentTimeoutError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_timeout",
-            ) from err
-        except IVentError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
 
         if (existing := self.data.devices.get(mac)) is None:
             return
@@ -360,25 +384,8 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
                 translation_domain=DOMAIN,
                 translation_key="device_unavailable",
             )
-        try:
+        with _translate_command_errors():
             await self.client.identify_device(device)
-        except IVentAckError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_rejected",
-                translation_placeholders={"status": str(err.status)},
-            ) from err
-        except IVentTimeoutError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_timeout",
-            ) from err
-        except IVentError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
 
     async def async_mark_filter_cleaned(self, mac: str) -> None:
         """Mark a unit's filter as cleaned and reflect the cleared dirty flag."""
@@ -388,25 +395,8 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
                 translation_domain=DOMAIN,
                 translation_key="device_unavailable",
             )
-        try:
+        with _translate_command_errors():
             await self.client.mark_filter_cleaned(device)
-        except IVentAckError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_rejected",
-                translation_placeholders={"status": str(err.status)},
-            ) from err
-        except IVentTimeoutError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_timeout",
-            ) from err
-        except IVentError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
 
         if (existing := self.data.devices.get(mac)) is None:
             return
@@ -421,14 +411,52 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
         if self.last_update_success:
             self.async_set_updated_data(updated)
 
+    async def async_set_group_led(self, group_id: int, mode: LedWorkMode) -> None:
+        """Set a group's LED mode and reflect the accepted value."""
+        await self._async_set_group_mode(group_id, led_mode=mode)
+
+    async def async_set_group_buzzer(self, group_id: int, mode: BuzzerWorkMode) -> None:
+        """Set a group's buzzer mode and reflect the accepted value."""
+        await self._async_set_group_mode(group_id, buzzer_mode=mode)
+
+    async def _async_set_group_mode(
+        self,
+        group_id: int,
+        *,
+        led_mode: LedWorkMode | None = None,
+        buzzer_mode: BuzzerWorkMode | None = None,
+    ) -> None:
+        if group_id not in self.data.groups:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="group_unavailable",
+            )
+        builder = self.client.modify_group(group_id)
+        if led_mode is not None:
+            builder = builder.with_led(led_mode)
+        if buzzer_mode is not None:
+            builder = builder.with_buzzer(buzzer_mode)
+        with _translate_command_errors():
+            await builder
+
+        if (existing := self.data.groups.get(group_id)) is None:
+            return
+        updated = replace(
+            existing,
+            led_mode=existing.led_mode if led_mode is None else led_mode,
+            buzzer_mode=existing.buzzer_mode if buzzer_mode is None else buzzer_mode,
+        )
+        data = replace(self.data, groups={**self.data.groups, group_id: updated})
+        if self.last_update_success:
+            self.async_set_updated_data(data)
+
     async def _async_update_data(self) -> IVentData:
-        """Poll the complete group list and unit list."""
+        """Poll the group and unit lists, then each group's LED and buzzer modes."""
         try:
-            groups_list, devices_list = await asyncio.gather(
-                async_fetch_paged_list(self.client.get_groups),
+            groups, devices_list = await asyncio.gather(
+                _async_fetch_groups(self.client),
                 async_fetch_paged_list(self.client.get_devices),
             )
-            groups = {group.id: group for group in groups_list}
             devices = {dr.format_mac(device.mac): device for device in devices_list}
             self._async_sync_device_registry(groups, devices)
             self._groups_restored_by_push.clear()

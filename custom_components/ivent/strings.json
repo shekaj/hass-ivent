@@ -96,6 +96,25 @@
       "reverse_flow": {
         "name": "Reverse airflow"
       }
+    },
+    "select": {
+      "led_mode": {
+        "name": "LED mode",
+        "state": {
+          "on": "On",
+          "off": "Off",
+          "off_with_err": "Off, errors on"
+        }
+      },
+      "buzzer_mode": {
+        "name": "Buzzer mode",
+        "state": {
+          "on": "On",
+          "off": "Off",
+          "off_with_err": "Off, errors on",
+          "on_mute_err": "On, errors off"
+        }
+      }
     }
   },
   "exceptions": {

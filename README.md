@@ -56,7 +56,7 @@ Select **Manual entry** when auto-discovery is not practical (for example no rem
 
 ### Reconfiguration
 
-If Home Assistant cannot reach the ventilation network (for example after changing network adapters or VPNs), open **Settings** → **Devices & services** → **i-Vent Smart Ventilation** → **Configure** and select the correct **Local address** again.
+Open **Settings** → **Devices & services** → **i-Vent Smart Ventilation**, open the menu for the config entry, and select **Reconfigure**. There you can choose the **Local address** again (for example after changing network adapters or VPNs).
 
 ## Supported functionality
 
@@ -69,17 +69,28 @@ If Home Assistant cannot reach the ventilation network (for example after changi
 - **Preset modes:** Heat Recovery, Bypass, Boost, Snooze, Night
 - **Airflow direction:** Forward (In) and Reverse (Out)
 - **Special mode end:** timestamp sensor for when Boost, Snooze, or Night ends (Unknown when no special mode is active)
+- **LED mode** and **Buzzer mode:** configuration selects described below
 
-**Ventilation units** appear as child devices under their group. They are read-only in Home Assistant:
+**Ventilation units** appear as child devices under their group:
 
-- **Sensors (diagnostic):** signal strength (RSSI), firmware version, device status
-- **Binary sensors (diagnostic):** connectivity (`alive`), reverse flow
+- **Sensors (diagnostic):** signal strength (RSSI), firmware version
+- **Binary sensors (diagnostic):** connectivity (`alive`), filter
+- **Switch (configuration):** reverse airflow
+- **Buttons:** identify, mark filter cleaned
 
 Renaming groups or units in Home Assistant is supported and persists across restarts. Renames in Home Assistant are **local to Home Assistant** and are not written back to the i-Vent mobile app.
 
+### LED and buzzer settings
+
+Each group has an **LED mode** and a **Buzzer mode** select that always shows the mode currently set on that group.
+
+- **Changing a group:** the chosen mode is written to that group.
+- **Changes made elsewhere:** a mode changed in the i-Vent app or with the remote appears on the next refresh (about 30 seconds).
+- **Unsupported modes:** if a group reports Debug or another mode Home Assistant does not offer, the select shows Unknown until you choose a mode.
+
 ## Data updates
 
-When the ventilation system changes state (for example speed, mode, or power), updates are reflected in Home Assistant as the system reports them. In addition, the integration refreshes the full device and group list about every **30 seconds** so new or removed units and name changes from the i-Vent app stay in sync.
+When the ventilation system changes state (for example speed, mode, or power), updates are reflected in Home Assistant as the system reports them. In addition, the integration refreshes the full device and group list and each group's LED and buzzer modes about every **30 seconds** so new or removed units and changes from the i-Vent app stay in sync.
 
 ## Known limitations
 

@@ -4,6 +4,14 @@
       "reverse_flow": {
         "default": "mdi:waves-arrow-left"
       }
+    },
+    "select": {
+      "led_mode": {
+        "default": "mdi:led-on"
+      },
+      "buzzer_mode": {
+        "default": "mdi:volume-high"
+      }
     }
   }
 }

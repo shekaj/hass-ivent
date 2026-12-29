@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from pyivent import BuzzerWorkMode, LedWorkMode
+
 DOMAIN = "ivent"
 MANUFACTURER = "i-Vent"
 
@@ -28,3 +30,16 @@ PRESET_MODES: list[str] = [
     PRESET_SNOOZE,
     PRESET_NIGHT,
 ]
+
+# Modes offered to users: option key -> device mode. Debug is left out.
+LED_MODES: dict[str, LedWorkMode] = {
+    "on": LedWorkMode.ON,
+    "off": LedWorkMode.OFF,
+    "off_with_err": LedWorkMode.OFF_WITH_ERR,
+}
+BUZZER_MODES: dict[str, BuzzerWorkMode] = {
+    "on": BuzzerWorkMode.ON,
+    "off": BuzzerWorkMode.OFF,
+    "off_with_err": BuzzerWorkMode.OFF_WITH_ERR,
+    "on_mute_err": BuzzerWorkMode.ON_MUTE_ERR,
+}
