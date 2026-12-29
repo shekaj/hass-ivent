@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from pyivent import (
     Device,
+    DeviceStatus,
     Group,
     GroupStateUpdate,
     Hello,
@@ -378,6 +379,47 @@ class IVentCoordinator(DataUpdateCoordinator[IVentData]):
                 translation_key="command_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+
+    async def async_mark_filter_cleaned(self, mac: str) -> None:
+        """Mark a unit's filter as cleaned and reflect the cleared dirty flag."""
+        device = self.data.devices.get(mac)
+        if device is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="device_unavailable",
+            )
+        try:
+            await self.client.mark_filter_cleaned(device)
+        except IVentAckError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_rejected",
+                translation_placeholders={"status": str(err.status)},
+            ) from err
+        except IVentTimeoutError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_timeout",
+            ) from err
+        except IVentError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+
+        if (existing := self.data.devices.get(mac)) is None:
+            return
+        cleared_status = DeviceStatus(existing.status & ~DeviceStatus.FILTER_DIRTY)
+        updated = replace(
+            self.data,
+            devices={
+                **self.data.devices,
+                mac: replace(existing, status=cleared_status),
+            },
+        )
+        if self.last_update_success:
+            self.async_set_updated_data(updated)
 
     async def _async_update_data(self) -> IVentData:
         """Poll the complete group list and unit list."""

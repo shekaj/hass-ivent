@@ -22,6 +22,7 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
+    STATE_UNAVAILABLE,
     STATE_UNKNOWN,
     EntityCategory,
 )
@@ -161,7 +162,7 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     mock_ivent_client: MagicMock,
     sample_devices: list[Device],
 ) -> None:
-    """Test per-unit diagnostics and the reverse-flow config switch."""
+    """Test per-unit diagnostics, filter binary sensor, and config switch."""
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
@@ -169,20 +170,25 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     # Living Room Unit 1 (child device under Living Room group)
     rssi_1 = hass.states.get("sensor.living_room_living_room_unit_1_signal_strength")
     fw_1 = hass.states.get("sensor.living_room_living_room_unit_1_firmware_version")
-    status_1 = hass.states.get("sensor.living_room_living_room_unit_1_status")
+    filter_1 = hass.states.get("binary_sensor.living_room_living_room_unit_1_filter")
     alive_1 = hass.states.get(
         "binary_sensor.living_room_living_room_unit_1_connectivity"
     )
     rev_1 = hass.states.get("switch.living_room_living_room_unit_1_reverse_airflow")
+    mark_filter_1 = hass.states.get(
+        "button.living_room_living_room_unit_1_mark_filter_cleaned"
+    )
 
     assert rssi_1 is not None
     assert rssi_1.state == "-52"
     assert fw_1 is not None
     assert fw_1.state == "0.0.0+123"
-    assert status_1 is not None
-    assert status_1.state == "ok"
+    assert filter_1 is not None
+    assert filter_1.state == STATE_OFF
     assert alive_1 is not None
     assert alive_1.state == STATE_ON
+    assert mark_filter_1 is not None
+    assert mark_filter_1.state == STATE_UNAVAILABLE
     assert rev_1 is not None
     assert rev_1.state == STATE_OFF
     identify_1 = hass.states.get("button.living_room_living_room_unit_1_identify")
@@ -212,17 +218,19 @@ async def test_unit_diagnostic_sensors_and_binary_sensors(
     mock_ivent_client.get_devices.return_value = [
         sample_devices[0],
         replace(sample_devices[1], status=DeviceStatus.FILTER_DIRTY),
-        replace(sample_devices[2], status=DeviceStatus(99)),
+        sample_devices[2],
     ]
     await mock_config_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 
-    status_2 = hass.states.get("sensor.living_room_living_room_unit_2_status")
-    status_3 = hass.states.get("sensor.bedroom_bedroom_unit_1_status")
-    assert status_2 is not None
-    assert status_2.state == "clean_filter"
-    assert status_3 is not None
-    assert status_3.state == "unknown"
+    filter_2 = hass.states.get("binary_sensor.living_room_living_room_unit_2_filter")
+    mark_filter_2 = hass.states.get(
+        "button.living_room_living_room_unit_2_mark_filter_cleaned"
+    )
+    assert filter_2 is not None
+    assert filter_2.state == STATE_ON
+    assert mark_filter_2 is not None
+    assert mark_filter_2.state != STATE_UNAVAILABLE
 
 
 async def test_reverse_flow_switch_writes_modify_device(
@@ -297,6 +305,79 @@ async def test_identify_button_calls_identify_device(
     mock_ivent_client.identify_device.assert_awaited_once()
     device = mock_ivent_client.identify_device.await_args.args[0]
     assert device.mac == TEST_MASTER_MAC
+
+
+async def test_mark_filter_cleaned_button_when_dirty(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+    sample_devices: list[Device],
+) -> None:
+    """Test mark-filter-cleaned sends mark_filter_cleaned and clears the dirty flag."""
+    mock_ivent_client.get_devices.return_value = [
+        sample_devices[0],
+        replace(sample_devices[1], status=DeviceStatus.FILTER_DIRTY),
+        sample_devices[2],
+    ]
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_id = "button.living_room_living_room_unit_2_mark_filter_cleaned"
+    filter_entity = "binary_sensor.living_room_living_room_unit_2_filter"
+    filter_state = hass.states.get(filter_entity)
+    assert filter_state is not None
+    assert filter_state.state == STATE_ON
+
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    assert entry is not None
+    assert entry.entity_category is EntityCategory.CONFIG
+
+    mock_ivent_client.mark_filter_cleaned.reset_mock()
+    await hass.services.async_call(
+        BUTTON_DOMAIN,
+        SERVICE_PRESS,
+        {ATTR_ENTITY_ID: entity_id},
+        blocking=True,
+    )
+    mock_ivent_client.mark_filter_cleaned.assert_awaited_once()
+    device = mock_ivent_client.mark_filter_cleaned.await_args.args[0]
+    assert device.mac == sample_devices[1].mac
+
+    filter_state = hass.states.get(filter_entity)
+    assert filter_state is not None
+    assert filter_state.state == STATE_OFF
+    mark_state = hass.states.get(entity_id)
+    assert mark_state is not None
+    assert mark_state.state == STATE_UNAVAILABLE
+
+
+async def test_setup_removes_legacy_status_sensor(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_ivent_client: MagicMock,
+) -> None:
+    """Test setup drops the removed per-unit status enum sensor registry row."""
+    _ = mock_ivent_client
+    mock_config_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    legacy = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{TEST_MASTER_MAC}_status",
+        config_entry=mock_config_entry,
+        suggested_object_id="living_room_living_room_unit_1_status",
+    )
+
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert registry.async_get(legacy.entity_id) is None
+    assert (
+        hass.states.get("binary_sensor.living_room_living_room_unit_1_filter")
+        is not None
+    )
 
 
 async def test_group_special_mode_end_timestamp_sensor(

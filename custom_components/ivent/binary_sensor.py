@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from pyivent import Device
+from pyivent import Device, DeviceStatus
 
 from .coordinator import IVentConfigEntry, IVentCoordinator
 from .entity import IVentEntity, async_setup_dynamic_entities
@@ -34,6 +34,13 @@ UNIT_BINARY_SENSOR_DESCRIPTIONS: tuple[IVentBinarySensorEntityDescription, ...] 
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.alive,
+    ),
+    IVentBinarySensorEntityDescription(
+        key="filter",
+        translation_key="filter",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: bool(device.status & DeviceStatus.FILTER_DIRTY),
     ),
 )
 

@@ -70,20 +70,26 @@
         }
       }
     },
+    "binary_sensor": {
+      "filter": {
+        "name": "Filter",
+        "state": {
+          "off": "Clean",
+          "on": "Dirty"
+        }
+      }
+    },
+    "button": {
+      "mark_filter_cleaned": {
+        "name": "Mark filter cleaned"
+      }
+    },
     "sensor": {
       "firmware_version": {
         "name": "Firmware version"
       },
       "special_mode_end": {
         "name": "Special mode end"
-      },
-      "status": {
-        "name": "Status",
-        "state": {
-          "ok": "OK",
-          "clean_filter": "Clean filter",
-          "unknown": "Unknown"
-        }
       }
     },
     "switch": {

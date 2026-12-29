@@ -36,6 +36,7 @@ __all__ = ["PLATFORMS", "IVentConfigEntry", "async_setup_entry", "async_unload_e
 # (platform, unique_id suffix) for entities this integration no longer creates.
 _LEGACY_ENTITY_UNIQUE_ID_SUFFIXES: tuple[tuple[Platform, str], ...] = (
     (Platform.BINARY_SENSOR, "_reverse_flow"),
+    (Platform.SENSOR, "_status"),
 )
 
 

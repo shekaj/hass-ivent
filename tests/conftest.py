@@ -200,6 +200,7 @@ def mock_ivent_client(
     )
     client.modify_device.send = modify_device_send
     client.identify_device = AsyncMock()
+    client.mark_filter_cleaned = AsyncMock()
 
     def _register_group_state(
         cb: Callable[[GroupStateUpdate], None],

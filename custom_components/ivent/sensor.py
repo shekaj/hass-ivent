@@ -18,21 +18,10 @@ from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from pyivent import Device, DeviceStatus, Group, SpecialMode
+from pyivent import Device, Group, SpecialMode
 
 from .coordinator import IVentConfigEntry, IVentCoordinator
 from .entity import IVentEntity, async_setup_dynamic_entities
-
-STATUS_OPTIONS = ["ok", "clean_filter", "unknown"]
-
-
-def _device_status_label(device: Device) -> str:
-    """Map DeviceStatus flags to the enum sensor state."""
-    if device.status & DeviceStatus.FILTER_DIRTY:
-        return "clean_filter"
-    if not device.status:
-        return "ok"
-    return "unknown"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,14 +72,6 @@ UNIT_SENSOR_DESCRIPTIONS: tuple[IVentUnitSensorEntityDescription, ...] = (
         translation_key="firmware_version",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: str(device.firmware_version),
-    ),
-    IVentUnitSensorEntityDescription(
-        key="status",
-        translation_key="status",
-        device_class=SensorDeviceClass.ENUM,
-        options=list(STATUS_OPTIONS),
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=_device_status_label,
     ),
 )
 
