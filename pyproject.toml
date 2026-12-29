@@ -1,6 +1,6 @@
 [project]
 name = "hass-ivent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Home Assistant custom integration for local control of i-Vent ventilation devices"
 readme = "README.md"
 requires-python = ">=3.14.2"

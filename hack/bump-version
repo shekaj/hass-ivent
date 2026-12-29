@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Bump the integration version in manifest.json and pyproject.toml.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+
+version="${1:-}"
+if [[ -z "$version" || "$version" == "-h" || "$version" == "--help" ]]; then
+  echo "usage: $(basename "$0") <x.y.z>" >&2
+  exit 2
+fi
+
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+  echo "error: expected a semver version like 0.2.0, got: $version" >&2
+  exit 1
+fi
+
+manifest="custom_components/ivent/manifest.json"
+pyproject="pyproject.toml"
+
+python3 - "$version" "$manifest" "$pyproject" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+version, manifest_path, pyproject_path = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+
+
+def replace_once(path: Path, pattern: str, repl: str) -> str:
+    text = path.read_text()
+    new_text, count = re.subn(pattern, repl, text, count=1, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit(f"error: expected one version assignment in {path}")
+    path.write_text(new_text)
+    return new_text
+
+
+manifest_text = manifest_path.read_text()
+match = re.search(r'"version"\s*:\s*"([^"]*)"', manifest_text)
+if match is None:
+    raise SystemExit(f"error: no version field in {manifest_path}")
+old = match.group(1)
+if old == version:
+    print(f"already at {version}")
+    raise SystemExit(0)
+
+replace_once(manifest_path, r'("version"\s*:\s*)"[^"]*"', rf'\1"{version}"')
+replace_once(pyproject_path, r'^(version\s*=\s*)"[^"]*"', rf'\1"{version}"')
+
+print(f"{old} -> {version}")
+print(f"  updated {manifest_path}")
+print(f"  updated {pyproject_path}")
+PY
