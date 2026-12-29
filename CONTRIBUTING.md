@@ -32,6 +32,17 @@ uv run --no-sync hass -c ./config
 
 ### Tests, linting, and type checking
 
+All of them in one shot (ruff, mypy, pytest — same steps as CI):
+
+```bash
+check                 # in the Nix/direnv shell
+# or:
+nix run .#check
+./hack/check
+```
+
+Or invoke tools individually:
+
 ```bash
 uv run pytest
 uv run ruff check
@@ -39,7 +50,7 @@ uv run ruff format --check
 uv run mypy
 ```
 
-Pass `--no-sync` to `uv run` if you want to keep Home Assistant's dynamically installed runtime packages in `.venv` between test runs.
+`check` runs `uv sync --frozen`, which will prune Home Assistant packages that were installed into `.venv` at runtime. Pass `--no-sync` to individual `uv run` commands if you want to keep those.
 
 CI runs **hassfest**, **HACS/Marketplace validation**, **ruff**, **mypy**, and **pytest** on pull requests (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 

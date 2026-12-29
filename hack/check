@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Local CI: ruff, mypy, pytest (same steps as .github/workflows/ci.yml).
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+
+export UV_PYTHON_DOWNLOADS="${UV_PYTHON_DOWNLOADS:-never}"
+export UV_PYTHON_PREFERENCE="${UV_PYTHON_PREFERENCE:-only-system}"
+
+uv sync --frozen --group dev
+uv run --frozen ruff check
+uv run --frozen ruff format --check
+uv run --frozen mypy --no-native-parser
+exec uv run --frozen pytest -q "$@"
